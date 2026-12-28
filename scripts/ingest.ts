@@ -1,0 +1,671 @@
+import fs from 'node:fs';
+import readline from 'node:readline';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { formatPinyin } from '../src/lib/pinyin';
+
+export const HAN_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const CEDICT_LINE_RE = /^(\S+)\s+(\S+)\s+\[(.+)\]\s*$/;
+const SECONDARY_DEF_RE =
+	/^(?:used in\b|see\b|variant of\b|old variant of\b|surname\b|\(archaic\)|\(literary\) used in\b)/i;
+
+export interface ParsedEntry {
+	traditional: string;
+	simplified: string;
+	pinyin: string; // space-separated numbered pinyin
+	definitions: string[];
+	tags: string[];
+	percentile: number;
+	isSecondary: boolean;
+}
+
+export interface OverrideExample {
+	zh: string;
+	english: string;
+	pinyin?: string;
+	source: string;
+	source_id?: string;
+	source_url?: string;
+	for_definition?: string;
+}
+
+export interface OverrideRecord {
+	traditional: string;
+	simplified: string;
+	pinyin: string;
+	definitions?: string[];
+	tags?: string[];
+	examples?: OverrideExample[];
+	source: string;
+	source_id?: string;
+	source_url?: string;
+}
+
+export interface CharacterRecord {
+	char: string;
+	radical: string | null;
+	strokeCount: number | null;
+	decomposition: string | null;
+	etymologyType: string | null;
+	etymologyHint: string | null;
+	semantic: string | null;
+	phonetic: string | null;
+	definition: string | null;
+}
+
+export function entryKey(traditional: string, simplified: string, pinyin: string): string {
+	return `${traditional}\t${simplified}\t${pinyin}`;
+}
+
+export function parseCedictLine(rawLine: string): ParsedEntry | null {
+	const line = rawLine.trim();
+	if (!line || line.startsWith('#')) return null;
+
+	const parts = line.replace(/\/+$/, '').split('/');
+	const head = parts[0];
+	const definitions = parts.slice(1).filter(Boolean);
+	const match = CEDICT_LINE_RE.exec(head);
+	if (!match || definitions.length === 0) return null;
+
+	const [, traditional, simplified, pinyin] = match;
+	const firstPinyin = pinyin.split(' ')[0] ?? '';
+	const startsUpper = /^[A-Z]/.test(firstPinyin);
+	const allSurname = definitions.every((d) => /^surname\b/i.test(d.trim()));
+	const isSecondary =
+		(startsUpper && allSurname) ||
+		definitions.every((d) => SECONDARY_DEF_RE.test(d.trim()));
+
+	const tags: string[] = [];
+	if (definitions.some((d) => /\(loanword\)/i.test(d))) tags.push('loanword');
+	if (definitions.some((d) => /^classifier for\b/i.test(d.trim()))) tags.push('classifier');
+
+	return { traditional, simplified, pinyin, definitions, tags, percentile: 0, isSecondary };
+}
+
+export function loadOverrides(filePath: string): OverrideRecord[] {
+	if (!fs.existsSync(filePath)) return [];
+	const records: OverrideRecord[] = [];
+	for (const rawLine of fs.readFileSync(filePath, 'utf-8').split('\n')) {
+		const line = rawLine.trim();
+		if (!line || line.startsWith('#')) continue;
+		records.push(JSON.parse(line) as OverrideRecord);
+	}
+	return records;
+}
+
+export function segmentSentence(
+	text: string,
+	wordSet: Set<string>,
+	maxWordLength: number
+): string[] {
+	const tokens: string[] = [];
+	let i = 0;
+	while (i < text.length) {
+		if (!HAN_CHAR_RE.test(text[i])) {
+			i++;
+			continue;
+		}
+		const maxLen = Math.min(maxWordLength, text.length - i);
+		let matched = '';
+		for (let len = maxLen; len >= 1; len--) {
+			const candidate = text.slice(i, i + len);
+			if (wordSet.has(candidate)) {
+				matched = candidate;
+				break;
+			}
+		}
+		if (matched) {
+			tokens.push(matched);
+			i += matched.length;
+		} else {
+			tokens.push(text[i]);
+			i++;
+		}
+	}
+	return tokens;
+}
+
+export function alignSentencePinyin(
+	tokens: string[],
+	wordPinyin: Map<string, string[]>,
+	charPinyin: Map<string, string>
+): string[] {
+	const result: string[] = [];
+	for (const token of tokens) {
+		const py = wordPinyin.get(token);
+		if (py && py.length === token.length) {
+			result.push(...py);
+		} else {
+			for (const ch of token) {
+				result.push(charPinyin.get(ch) ?? '');
+			}
+		}
+	}
+	return result;
+}
+
+export function loadCharacterData(
+	dictPath: string,
+	graphicsPath: string
+): Map<string, CharacterRecord> {
+	const strokeCounts = new Map<string, number>();
+	if (fs.existsSync(graphicsPath)) {
+		for (const rawLine of fs.readFileSync(graphicsPath, 'utf-8').split('\n')) {
+			const line = rawLine.trim();
+			if (!line) continue;
+			const row = JSON.parse(line) as { character: string; strokes?: string[] };
+			if (row.character && Array.isArray(row.strokes)) {
+				strokeCounts.set(row.character, row.strokes.length);
+			}
+		}
+	}
+
+	const characters = new Map<string, CharacterRecord>();
+	if (fs.existsSync(dictPath)) {
+		for (const rawLine of fs.readFileSync(dictPath, 'utf-8').split('\n')) {
+			const line = rawLine.trim();
+			if (!line) continue;
+			const row = JSON.parse(line) as {
+				character: string;
+				radical?: string;
+				decomposition?: string;
+				definition?: string;
+				etymology?: {
+					type?: string;
+					hint?: string;
+					semantic?: string;
+					phonetic?: string;
+				};
+			};
+			if (!row.character) continue;
+			characters.set(row.character, {
+				char: row.character,
+				radical: row.radical ?? null,
+				strokeCount: strokeCounts.get(row.character) ?? null,
+				decomposition: row.decomposition && row.decomposition !== '？' ? row.decomposition : null,
+				etymologyType: row.etymology?.type ?? null,
+				etymologyHint: row.etymology?.hint ?? null,
+				semantic: row.etymology?.semantic ?? null,
+				phonetic: row.etymology?.phonetic ?? null,
+				definition: row.definition ?? null
+			});
+		}
+	}
+	return characters;
+}
+
+function writeStrokeFiles(graphicsPath: string, outDir: string): number {
+	fs.rmSync(outDir, { recursive: true, force: true });
+	fs.mkdirSync(outDir, { recursive: true });
+	let count = 0;
+	for (const rawLine of fs.readFileSync(graphicsPath, 'utf-8').split('\n')) {
+		const line = rawLine.trim();
+		if (!line) continue;
+		const row = JSON.parse(line) as { character: string; strokes?: string[]; medians?: number[][][] };
+		if (!row.character || !row.strokes || !HAN_CHAR_RE.test(row.character)) continue;
+		const codepoint = row.character.codePointAt(0);
+		if (codepoint === undefined) continue;
+		// Filename by hex codepoint avoids case/unicode filesystem quirks across CDNs.
+		fs.writeFileSync(
+			path.join(outDir, `${codepoint.toString(16)}.json`),
+			JSON.stringify({ strokes: row.strokes, medians: row.medians ?? [] })
+		);
+		count++;
+	}
+	return count;
+}
+
+async function run() {
+	const root = process.cwd();
+	const cedictPath = path.join(root, 'data', 'cedict_1_0_ts_utf-8_mdbg.txt');
+	const overridesPath = path.join(root, 'data', 'overrides.jsonl');
+	const hskPath = path.join(root, 'data', 'hsk.tsv');
+	const chengyuPath = path.join(root, 'data', 'chengyu.txt');
+	const freqPath = path.join(root, 'data', 'most_common_chinese_words_v7.csv');
+	const tatoebaPairsPath = path.join(root, 'data', 'upstream', 'tatoeba_cmn_eng.tsv');
+	const mmahDictPath = path.join(root, 'data', 'upstream', 'mmah_dictionary.txt');
+	const mmahGraphicsPath = path.join(root, 'data', 'upstream', 'mmah_graphics.txt');
+	const sqlitePath = path.join(root, 'data', 'chinesedict.sqlite');
+	const strokesDir = path.join(root, 'static', 'strokes');
+	const compactSearchPath = path.join(root, 'data', 'search_index_compact.json');
+
+	console.log('1) Parsing CC-CEDICT...');
+	const entriesByKey = new Map<string, ParsedEntry>();
+	const tagSetByKey = new Map<string, Set<string>>();
+	const byWord = new Map<string, ParsedEntry[]>();
+
+	const registerEntry = (entry: ParsedEntry) => {
+		const key = entryKey(entry.traditional, entry.simplified, entry.pinyin);
+		entriesByKey.set(key, entry);
+		tagSetByKey.set(key, new Set(entry.tags));
+		const simpList = byWord.get(entry.simplified) ?? [];
+		simpList.push(entry);
+		byWord.set(entry.simplified, simpList);
+		if (entry.traditional !== entry.simplified) {
+			const tradList = byWord.get(entry.traditional) ?? [];
+			tradList.push(entry);
+			byWord.set(entry.traditional, tradList);
+		}
+	};
+
+	for (const line of fs.readFileSync(cedictPath, 'utf-8').split('\n')) {
+		const parsed = parseCedictLine(line);
+		if (!parsed) continue;
+		const key = entryKey(parsed.traditional, parsed.simplified, parsed.pinyin);
+		if (!entriesByKey.has(key)) registerEntry(parsed);
+	}
+	console.log(`   CC-CEDICT entries: ${entriesByKey.size}`);
+
+	console.log('2) Applying HSK, chengyu, and frequency data...');
+	const chengyuSet = new Set(
+		fs
+			.readFileSync(chengyuPath, 'utf-8')
+			.split('\n')
+			.map((l) => l.trim())
+			.filter(Boolean)
+	);
+	for (const [key, entry] of entriesByKey) {
+		if (chengyuSet.has(entry.traditional) || chengyuSet.has(entry.simplified)) {
+			tagSetByKey.get(key)!.add('chengyu');
+		}
+	}
+
+	const hskByWord = new Map<string, string>();
+	for (const line of fs.readFileSync(hskPath, 'utf-8').split('\n')) {
+		const [trad, simp, level] = line.trim().split('\t');
+		if (!level) continue;
+		if (trad) hskByWord.set(trad, `hsk${level}`);
+		if (simp) hskByWord.set(simp, `hsk${level}`);
+	}
+	for (const [key, entry] of entriesByKey) {
+		const tag = hskByWord.get(entry.traditional) ?? hskByWord.get(entry.simplified);
+		if (tag) tagSetByKey.get(key)!.add(tag);
+	}
+
+	const freqLines = fs.readFileSync(freqPath, 'utf-8').split('\n').slice(1);
+	for (const line of freqLines) {
+		const parts = line.trim().split(',');
+		if (parts.length < 4) continue;
+		const word = parts[1];
+		const pct = Math.trunc(Number(parts[3]) * 100);
+		if (!Number.isFinite(pct) || pct <= 0) continue;
+		const matches = byWord.get(word);
+		if (!matches) continue;
+		for (const entry of matches) {
+			if (!entry.isSecondary && pct > entry.percentile) {
+				entry.percentile = pct;
+			}
+		}
+	}
+
+	console.log('3) Applying data/overrides.jsonl...');
+	const overrides = loadOverrides(overridesPath);
+	const manualExamplesByKey = new Map<string, OverrideExample[]>();
+	for (const ov of overrides) {
+		const key = entryKey(ov.traditional, ov.simplified, ov.pinyin);
+		let entry = entriesByKey.get(key);
+		if (!entry) {
+			entry = {
+				traditional: ov.traditional,
+				simplified: ov.simplified,
+				pinyin: ov.pinyin,
+				definitions: ov.definitions ?? [],
+				tags: ov.tags ?? [],
+				percentile: 0,
+				isSecondary: false
+			};
+			registerEntry(entry);
+		} else if (ov.definitions && ov.definitions.length > 0) {
+			for (const def of ov.definitions) {
+				if (!entry.definitions.includes(def)) entry.definitions.push(def);
+			}
+		}
+		if (ov.tags) {
+			for (const tag of ov.tags) tagSetByKey.get(key)!.add(tag.toLowerCase());
+		}
+		if (ov.examples && ov.examples.length > 0) {
+			const list = manualExamplesByKey.get(key) ?? [];
+			list.push(...ov.examples);
+			manualExamplesByKey.set(key, list);
+		}
+	}
+	console.log(`   Applied ${overrides.length} override records.`);
+
+	// Build word set & preferred pinyin lookup for Tatoeba segmentation + alignment.
+	const wordSet = new Set<string>();
+	const wordPinyin = new Map<string, string[]>();
+	const charPinyin = new Map<string, string>();
+	const tradToSimpChar = new Map<string, string>();
+	let maxWordLength = 1;
+
+	const sortedEntries = [...entriesByKey.values()].sort((a, b) => {
+		if (a.isSecondary !== b.isSecondary) return a.isSecondary ? 1 : -1;
+		return b.percentile - a.percentile;
+	});
+
+	for (const entry of sortedEntries) {
+		const syllables = entry.pinyin.split(' ').filter(Boolean);
+		if (entry.simplified) {
+			wordSet.add(entry.simplified);
+			if (entry.simplified.length <= 6 && entry.simplified.length > maxWordLength) {
+				maxWordLength = entry.simplified.length;
+			}
+			if (!wordPinyin.has(entry.simplified) && syllables.length === entry.simplified.length) {
+				wordPinyin.set(entry.simplified, syllables);
+			}
+		}
+		if (entry.traditional) {
+			wordSet.add(entry.traditional);
+			if (entry.traditional.length <= 6 && entry.traditional.length > maxWordLength) {
+				maxWordLength = entry.traditional.length;
+			}
+			if (!wordPinyin.has(entry.traditional) && syllables.length === entry.traditional.length) {
+				wordPinyin.set(entry.traditional, syllables);
+			}
+		}
+		if (entry.simplified.length === 1 && entry.traditional.length === 1) {
+			if (!charPinyin.has(entry.simplified) && syllables[0]) {
+				charPinyin.set(entry.simplified, syllables[0]);
+			}
+			if (!charPinyin.has(entry.traditional) && syllables[0]) {
+				charPinyin.set(entry.traditional, syllables[0]);
+			}
+			if (entry.traditional !== entry.simplified && !tradToSimpChar.has(entry.traditional)) {
+				tradToSimpChar.set(entry.traditional, entry.simplified);
+			}
+		}
+	}
+
+	const toSimplified = (text: string) =>
+		text
+			.split('')
+			.map((ch) => tradToSimpChar.get(ch) ?? ch)
+			.join('');
+
+	console.log('4) Loading Make Me a Hanzi characters...');
+	const characters = loadCharacterData(mmahDictPath, mmahGraphicsPath);
+	console.log(`   Characters loaded: ${characters.size}`);
+
+	console.log('5) Writing per-character stroke JSON files...');
+	const strokeFilesWritten = fs.existsSync(mmahGraphicsPath)
+		? writeStrokeFiles(mmahGraphicsPath, strokesDir)
+		: 0;
+	console.log(`   Stroke files written to static/strokes/: ${strokeFilesWritten}`);
+
+	console.log('6) Building SQLite database...');
+	fs.rmSync(sqlitePath, { force: true });
+	const db = new DatabaseSync(sqlitePath);
+
+	db.exec(`
+		PRAGMA journal_mode = OFF;
+		PRAGMA synchronous = OFF;
+
+		CREATE TABLE entries (
+			id INTEGER PRIMARY KEY,
+			traditional TEXT NOT NULL,
+			simplified TEXT NOT NULL,
+			pinyin TEXT NOT NULL,
+			pinyin_marked TEXT NOT NULL,
+			percentile INTEGER NOT NULL DEFAULT 0,
+			is_secondary INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE TABLE definitions (
+			id INTEGER PRIMARY KEY,
+			entry_id INTEGER NOT NULL,
+			position INTEGER NOT NULL,
+			definition TEXT NOT NULL
+		);
+		CREATE TABLE characters (
+			char TEXT PRIMARY KEY,
+			radical TEXT,
+			stroke_count INTEGER,
+			decomposition TEXT,
+			etymology_type TEXT,
+			etymology_hint TEXT,
+			semantic TEXT,
+			phonetic TEXT,
+			definition TEXT
+		);
+		CREATE TABLE examples (
+			id INTEGER PRIMARY KEY,
+			zh_simplified TEXT NOT NULL,
+			zh_original TEXT NOT NULL,
+			pinyin TEXT NOT NULL,
+			english TEXT NOT NULL,
+			tokens_json TEXT NOT NULL,
+			source TEXT NOT NULL,
+			source_id TEXT,
+			source_url TEXT
+		);
+		CREATE TABLE entry_examples (
+			entry_id INTEGER NOT NULL,
+			example_id INTEGER NOT NULL,
+			PRIMARY KEY (entry_id, example_id)
+		);
+		CREATE TABLE entry_tags (
+			entry_id INTEGER NOT NULL,
+			tag TEXT NOT NULL,
+			PRIMARY KEY (entry_id, tag)
+		);
+	`);
+
+	const insertEntry = db.prepare(
+		'INSERT INTO entries (id, traditional, simplified, pinyin, pinyin_marked, percentile, is_secondary) VALUES (?, ?, ?, ?, ?, ?, ?)'
+	);
+	const insertDef = db.prepare(
+		'INSERT INTO definitions (entry_id, position, definition) VALUES (?, ?, ?)'
+	);
+	const insertTag = db.prepare('INSERT OR IGNORE INTO entry_tags (entry_id, tag) VALUES (?, ?)');
+	const insertChar = db.prepare(
+		'INSERT INTO characters (char, radical, stroke_count, decomposition, etymology_type, etymology_hint, semantic, phonetic, definition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+	);
+	const insertExample = db.prepare(
+		'INSERT INTO examples (id, zh_simplified, zh_original, pinyin, english, tokens_json, source, source_id, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+	);
+	const insertEntryExample = db.prepare(
+		'INSERT OR IGNORE INTO entry_examples (entry_id, example_id) VALUES (?, ?)'
+	);
+
+	db.exec('BEGIN');
+
+	const entryIdByKey = new Map<string, number>();
+	const entryIdsByWord = new Map<string, number[]>();
+	let nextEntryId = 1;
+	const compactSearch: [string, string, string[], string[], number][] = [];
+
+	const allEntriesSorted = [...entriesByKey.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+	for (const [key, entry] of allEntriesSorted) {
+		const id = nextEntryId++;
+		entryIdByKey.set(key, id);
+		const pinyinMarked = formatPinyin(entry.pinyin.split(' ').filter(Boolean));
+		insertEntry.run(
+			id,
+			entry.traditional,
+			entry.simplified,
+			entry.pinyin,
+			pinyinMarked,
+			entry.percentile,
+			entry.isSecondary ? 1 : 0
+		);
+
+		entry.definitions.forEach((def, idx) => insertDef.run(id, idx, def));
+		for (const tag of tagSetByKey.get(key) ?? []) {
+			insertTag.run(id, tag.toLowerCase());
+		}
+
+		const sList = entryIdsByWord.get(entry.simplified) ?? [];
+		sList.push(id);
+		entryIdsByWord.set(entry.simplified, sList);
+		if (entry.traditional !== entry.simplified) {
+			const tList = entryIdsByWord.get(entry.traditional) ?? [];
+			tList.push(id);
+			entryIdsByWord.set(entry.traditional, tList);
+		}
+
+		if (entry.percentile > 1) {
+			compactSearch.push([
+				entry.simplified,
+				entry.traditional,
+				entry.pinyin.split(' ').filter(Boolean),
+				entry.definitions,
+				entry.percentile
+			]);
+		}
+	}
+
+	for (const ch of characters.values()) {
+		insertChar.run(
+			ch.char,
+			ch.radical,
+			ch.strokeCount,
+			ch.decomposition,
+			ch.etymologyType,
+			ch.etymologyHint,
+			ch.semantic,
+			ch.phonetic,
+			ch.definition
+		);
+	}
+
+	let nextExampleId = 1;
+	const exampleCountByEntry = new Map<number, number>();
+	const MAX_EXAMPLES_PER_ENTRY = 5;
+
+	// Insert manual override examples first (highest priority!)
+	for (const [key, examples] of manualExamplesByKey) {
+		const entryId = entryIdByKey.get(key);
+		if (!entryId) continue;
+		for (const ex of examples) {
+			const tokens = segmentSentence(ex.zh, wordSet, maxWordLength);
+			const pinyin = ex.pinyin
+				? ex.pinyin
+				: alignSentencePinyin(tokens, wordPinyin, charPinyin).join(' ');
+			const exId = nextExampleId++;
+			insertExample.run(
+				exId,
+				toSimplified(ex.zh),
+				ex.zh,
+				pinyin,
+				ex.english,
+				JSON.stringify(tokens),
+				ex.source,
+				ex.source_id ?? null,
+				ex.source_url ?? null
+			);
+			insertEntryExample.run(entryId, exId);
+			exampleCountByEntry.set(entryId, (exampleCountByEntry.get(entryId) ?? 0) + 1);
+		}
+	}
+
+	// Stream Tatoeba cmn-eng pairs, shortest/cleanest first for better learner examples.
+	let tatoebaInserted = 0;
+	if (fs.existsSync(tatoebaPairsPath)) {
+		console.log('7) Loading & linking Tatoeba cmn-eng examples...');
+		const pairs: { id: string; zh: string; en: string }[] = [];
+		for await (const line of readline.createInterface({
+			input: fs.createReadStream(tatoebaPairsPath, 'utf-8'),
+			crlfDelay: Infinity
+		})) {
+			const [id, zh, en] = line.split('\t');
+			if (!id || !zh || !en) continue;
+			pairs.push({ id, zh, en });
+		}
+		// Prefer concise learner-friendly sentences (6–24 chars first, then by length).
+		pairs.sort((a, b) => {
+			const aIdeal = a.zh.length >= 6 && a.zh.length <= 24 ? 0 : 1;
+			const bIdeal = b.zh.length >= 6 && b.zh.length <= 24 ? 0 : 1;
+			if (aIdeal !== bIdeal) return aIdeal - bIdeal;
+			return a.zh.length - b.zh.length;
+		});
+
+		for (const pair of pairs) {
+			const tokens = segmentSentence(pair.zh, wordSet, maxWordLength);
+			if (tokens.length === 0) continue;
+
+			// Find entries that still need examples.
+			const uniqueTokens = [...new Set(tokens)];
+			const targetEntryIds: number[] = [];
+			for (const tok of uniqueTokens) {
+				const simpTok = toSimplified(tok);
+				const ids = entryIdsByWord.get(tok) ?? entryIdsByWord.get(simpTok);
+				if (!ids) continue;
+				for (const eid of ids) {
+					if ((exampleCountByEntry.get(eid) ?? 0) < MAX_EXAMPLES_PER_ENTRY) {
+						targetEntryIds.push(eid);
+					}
+				}
+			}
+			if (targetEntryIds.length === 0) continue;
+
+			const pinyin = alignSentencePinyin(tokens, wordPinyin, charPinyin).join(' ');
+			const exId = nextExampleId++;
+			insertExample.run(
+				exId,
+				toSimplified(pair.zh),
+				pair.zh,
+				pinyin,
+				pair.en,
+				JSON.stringify(tokens),
+				'tatoeba',
+				pair.id,
+				`https://tatoeba.org/en/sentences/show/${pair.id}`
+			);
+			tatoebaInserted++;
+
+			for (const eid of targetEntryIds) {
+				insertEntryExample.run(eid, exId);
+				exampleCountByEntry.set(eid, (exampleCountByEntry.get(eid) ?? 0) + 1);
+			}
+		}
+	}
+
+	db.exec(`
+		CREATE INDEX idx_entries_simplified ON entries(simplified);
+		CREATE INDEX idx_entries_traditional ON entries(traditional);
+		CREATE INDEX idx_definitions_entry ON definitions(entry_id);
+		CREATE INDEX idx_entry_tags_tag ON entry_tags(tag);
+		COMMIT;
+	`);
+
+	// Write compact search index tuple preview (used in Phase 2).
+	fs.writeFileSync(compactSearchPath, JSON.stringify(compactSearch));
+
+	const stats = {
+		entries: (db.prepare('SELECT COUNT(*) AS c FROM entries').get() as { c: number }).c,
+		definitions: (db.prepare('SELECT COUNT(*) AS c FROM definitions').get() as { c: number }).c,
+		characters: (db.prepare('SELECT COUNT(*) AS c FROM characters').get() as { c: number }).c,
+		examples: (db.prepare('SELECT COUNT(*) AS c FROM examples').get() as { c: number }).c,
+		entriesWithExamples: (
+			db.prepare('SELECT COUNT(DISTINCT entry_id) AS c FROM entry_examples').get() as { c: number }
+		).c,
+		tags: (db.prepare('SELECT COUNT(*) AS c FROM entry_tags').get() as { c: number }).c,
+		strokeFiles: strokeFilesWritten,
+		tatoebaLinked: tatoebaInserted,
+		compactSearchEntries: compactSearch.length,
+		sqliteSizeMB: (fs.statSync(sqlitePath).size / 1e6).toFixed(2),
+		compactSearchSizeMB: (fs.statSync(compactSearchPath).size / 1e6).toFixed(2)
+	};
+	console.log('\n=== Ingest Complete ===');
+	console.log(JSON.stringify(stats, null, 2));
+
+	// Spot-checks
+	for (const w of ['雪狼', '看', '旧金山', '行', '发']) {
+		const row = db
+			.prepare(
+				`SELECT e.simplified, e.pinyin_marked, e.percentile,
+				  (SELECT COUNT(*) FROM entry_examples ee WHERE ee.entry_id = e.id) AS ex_count
+				 FROM entries e WHERE e.simplified = ? ORDER BY e.is_secondary ASC, e.percentile DESC LIMIT 3`
+			)
+			.all(w);
+		console.log(`spot-check ${w}:`, row);
+	}
+	db.close();
+}
+
+// Run only when executed directly (not when imported by unit tests).
+if (process.argv[1] && path.resolve(process.argv[1]).endsWith('ingest.ts')) {
+	run().catch((err) => {
+		console.error(err);
+		process.exit(1);
+	});
+}

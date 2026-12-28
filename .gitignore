@@ -17,6 +17,13 @@ __pycache__
 .venv/
 TASKS.md
 
+# Generated / downloaded pipeline artifacts
+data/upstream/
+data/*.sqlite*
+data/*.sql
+data/search_index_compact.json
+static/strokes/
+
 # Firebase config
 
 # Uncomment this if you'd like others to create their own Firebase project.

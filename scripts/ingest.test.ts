@@ -1,0 +1,77 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {
+	alignSentencePinyin,
+	loadOverrides,
+	parseCedictLine,
+	segmentSentence
+} from './ingest';
+
+describe('parseCedictLine', () => {
+	it('parses standard CC-CEDICT entries and auto-tags loanwords/classifiers', () => {
+		const entry = parseCedictLine('咖啡 咖啡 [ka1 fei1] /coffee (loanword)/CL:杯[bei1]/');
+		assert.ok(entry);
+		assert.equal(entry.traditional, '咖啡');
+		assert.equal(entry.simplified, '咖啡');
+		assert.equal(entry.pinyin, 'ka1 fei1');
+		assert.deepEqual(entry.definitions, ['coffee (loanword)', 'CL:杯[bei1]']);
+		assert.ok(entry.tags.includes('loanword'));
+		assert.equal(entry.isSecondary, false);
+	});
+
+	it('marks surname-only and used-in entries as secondary', () => {
+		const surname = parseCedictLine('還 还 [Huan2] /surname Huan/');
+		assert.equal(surname?.isSecondary, true);
+		const usedIn = parseCedictLine('行 行 [heng2] /used in 道行[dao4 heng2]/');
+		assert.equal(usedIn?.isSecondary, true);
+	});
+
+	it('skips comments and blank lines', () => {
+		assert.equal(parseCedictLine('# CC-CEDICT comment'), null);
+		assert.equal(parseCedictLine('   '), null);
+	});
+});
+
+describe('segmentSentence & alignSentencePinyin', () => {
+	const wordSet = new Set(['我们', '正在', '吃饭', '雪狼', '看']);
+	const wordPinyin = new Map<string, string[]>([
+		['我们', ['wo3', 'men5']],
+		['正在', ['zheng4', 'zai4']],
+		['吃饭', ['chi1', 'fan4']]
+	]);
+	const charPinyin = new Map<string, string>([
+		['我', 'wo3'],
+		['们', 'men5'],
+		['龘', 'da2']
+	]);
+
+	it('segments Han words and preserves unknown characters while skipping punctuation', () => {
+		assert.deepEqual(segmentSentence('我们正在吃饭！', wordSet, 4), ['我们', '正在', '吃饭']);
+		assert.deepEqual(segmentSentence('我们龘吃饭', wordSet, 4), ['我们', '龘', '吃饭']);
+	});
+
+	it('aligns pinyin per Han character across multi-char and single-char tokens', () => {
+		const tokens = ['我们', '正在', '吃饭', '龘'];
+		assert.deepEqual(alignSentencePinyin(tokens, wordPinyin, charPinyin), [
+			'wo3',
+			'men5',
+			'zheng4',
+			'zai4',
+			'chi1',
+			'fan4',
+			'da2'
+		]);
+	});
+});
+
+describe('loadOverrides', () => {
+	it('loads data/overrides.jsonl with manual provenance', () => {
+		const overrides = loadOverrides(path.join(process.cwd(), 'data', 'overrides.jsonl'));
+		assert.ok(overrides.length >= 2);
+		const xuelang = overrides.find((o) => o.simplified === '雪狼');
+		assert.ok(xuelang);
+		assert.equal(xuelang.source, 'manual');
+		assert.equal(xuelang.examples?.[0]?.source, 'manual');
+	});
+});
