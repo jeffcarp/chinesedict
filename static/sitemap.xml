@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap>
+    <loc>https://chinesedict.fyi/sitemaps/sitemap-core.xml</loc>
+    <lastmod>2026-12-28</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://chinesedict.fyi/sitemaps/sitemap-words-1.xml</loc>
+    <lastmod>2026-12-28</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://chinesedict.fyi/sitemaps/sitemap-words-2.xml</loc>
+    <lastmod>2026-12-28</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://chinesedict.fyi/sitemaps/sitemap-words-3.xml</loc>
+    <lastmod>2026-12-28</lastmod>
+  </sitemap>
+</sitemapindex>

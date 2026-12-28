@@ -1,10 +1,19 @@
 <script lang="ts">
-  /** @type {import('./$types').PageData} */
-  export let data;
+	/** @type {import('./$types').PageData} */
+	export let data;
+
+	$: title = `${data.tag} Chinese Vocabulary List (${data.entries.length} words) | ChineseDict`;
+	$: description = `Browse ${data.entries.length} ${data.tag} Chinese words with pinyin and English definitions on ChineseDict.`;
+	$: canonical = `https://chinesedict.fyi/tag/${encodeURIComponent(data.tag)}`;
 </script>
 
 <svelte:head>
-    <title>{data.tag} ChineseDict</title>
+	<title>{title}</title>
+	<meta name="description" content={description} />
+	<link rel="canonical" href={canonical} />
+	<meta property="og:title" content={title} />
+	<meta property="og:description" content={description} />
+	<meta property="og:url" content={canonical} />
 </svelte:head>
 
 <h1 class="text-3xl pb-4 mb-4">

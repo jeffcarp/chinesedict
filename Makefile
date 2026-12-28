@@ -11,3 +11,4 @@ download_latest_dict:
 update_dict:
 	uv run python scripts/update.py -u cedict chengyu hsk percentile
 	uv run python scripts/make_svelte_data.py
+	npm run build:sitemap

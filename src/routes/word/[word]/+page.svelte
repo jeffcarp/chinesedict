@@ -1,14 +1,72 @@
 <script lang="ts">
     import type { PageData } from './$types';
+    import { formatPinyin } from '$lib/pinyin';
+
     export let data: PageData;
+
+    function truncate(text: string, maxLen: number): string {
+        if (text.length <= maxLen) return text;
+        const cut = text.slice(0, maxLen - 1);
+        const lastSpace = cut.lastIndexOf(' ');
+        return (lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…';
+    }
 
     $: primary = data.entries[0];
     $: allTags = [...new Set(data.entries.flatMap((e) => e.tags ?? []))];
     $: maxPercentile = data.entries.reduce((max, e) => Math.max(max, e.percentile ?? 0), 0);
+
+    $: primaryPinyin = formatPinyin(primary.pinyin);
+    $: allPinyin = [...new Set(data.entries.map((e) => formatPinyin(e.pinyin)))];
+    $: headwordDisplay =
+        primary.traditional !== primary.simplified
+            ? `${primary.simplified} / ${primary.traditional}`
+            : primary.simplified;
+    $: shortGloss = truncate(
+        primary.definitions
+            .slice(0, 3)
+            .map((d) => d.definition)
+            .join('; '),
+        70
+    );
+    $: pageTitle = `${headwordDisplay} (${primaryPinyin}) — ${shortGloss} | ChineseDict`;
+    $: pageDescription = truncate(
+        data.entries
+            .map((e) => {
+                const py = formatPinyin(e.pinyin);
+                const defs = e.definitions
+                    .slice(0, 4)
+                    .map((d) => d.definition)
+                    .join('; ');
+                const trad =
+                    e.traditional !== e.simplified ? ` (Trad: ${e.traditional})` : '';
+                return `${e.simplified}${trad} [${py}]: ${defs}`;
+            })
+            .join(' | '),
+        160
+    );
+    $: canonicalUrl = `https://chinesedict.fyi/word/${encodeURIComponent(primary.simplified)}`;
+    $: structuredData = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'DefinedTerm',
+        name: primary.simplified,
+        alternateName:
+            primary.traditional !== primary.simplified
+                ? [primary.traditional, ...allPinyin]
+                : allPinyin,
+        description: pageDescription,
+        url: canonicalUrl,
+        inDefinedTermSet: 'https://chinesedict.fyi/'
+    }).replace(/</g, '\\u003c');
 </script>
 
 <svelte:head>
-    <title>{data.word} ChineseDict</title>
+    <title>{pageTitle}</title>
+    <meta name="description" content={pageDescription} />
+    <link rel="canonical" href={canonicalUrl} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={pageDescription} />
+    <meta property="og:url" content={canonicalUrl} />
+    {@html `<script type="application/ld+json">${structuredData}<\/script>`}
 </svelte:head>
 
 <style>
@@ -35,7 +93,7 @@
                 href="#entry-{i}"
                 class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 no-underline text-gray-900 dark:text-gray-100"
             >
-                {entry.pinyin.join(' ')}{#if entry.traditional !== entry.simplified}
+                {formatPinyin(entry.pinyin)}{#if entry.traditional !== entry.simplified}
                     <span class="text-gray-500 dark:text-gray-400"> ({entry.traditional})</span>
                 {/if}
             </a>

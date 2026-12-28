@@ -1,5 +1,17 @@
+<script>
+	const title = 'About — ChineseDict';
+	const description =
+		'About ChineseDict and the open datasets powering it: CC-CEDICT, HSK vocabulary lists, and Tatoeba example sentences.';
+	const canonical = 'https://chinesedict.fyi/about';
+</script>
+
 <svelte:head>
-  <title>About ChineseDict</title>
+	<title>{title}</title>
+	<meta name="description" content={description} />
+	<link rel="canonical" href={canonical} />
+	<meta property="og:title" content={title} />
+	<meta property="og:description" content={description} />
+	<meta property="og:url" content={canonical} />
 </svelte:head>
 
 <p>ChineseDict relies on the following datasets:</p>

@@ -1,5 +1,18 @@
 <script>
+	const title = 'ChineseDict — Fast Chinese-English Dictionary & Segmenter';
+	const description =
+		'A fast, clean Chinese-English dictionary inspired by Jisho. Instant search across simplified Chinese, traditional Chinese, pinyin, and English, plus real-time Chinese word segmentation and HSK lists.';
+	const canonical = 'https://chinesedict.fyi/';
 </script>
+
+<svelte:head>
+	<title>{title}</title>
+	<meta name="description" content={description} />
+	<link rel="canonical" href={canonical} />
+	<meta property="og:title" content={title} />
+	<meta property="og:description" content={description} />
+	<meta property="og:url" content={canonical} />
+</svelte:head>
 
 <p class="text-lg font-bold mb-8">
     <b class="text-lg bg-yellow-100 dark:bg-yellow-900/30 decoration-2 decoration-yellow-400 dark:decoration-yellow-600 underline-offset-4 underline decoration-dashed">ChineseDict</b>
