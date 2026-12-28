@@ -15,6 +15,7 @@ firebase-debug.log*
 
 __pycache__
 .venv/
+TASKS.md
 
 # Firebase config
 
