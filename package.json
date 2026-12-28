@@ -11,6 +11,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"lint": "eslint .",
+		"test": "tsx --test src/lib/*.test.ts",
 		"build:search-index": "tsx scripts/build-search-index.ts",
 		"build:sitemap": "tsx scripts/generate-sitemap.ts"
 	},
@@ -32,8 +33,5 @@
 		"typescript": "^5.0.0",
 		"typescript-eslint": "^8.20.0",
 		"vite": "^6.0.0"
-	},
-	"dependencies": {
-		"minisearch": "^7.1.1"
 	}
 }
