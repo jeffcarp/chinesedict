@@ -1,19 +1,11 @@
-from typing import Optional
-
 import argparse
 import csv
-import os
-import json
-import io
 import re
-import yaml
-import jieba
+
 import tqdm
-import pinyin
 
 import dict_client
 import dictionary_pb2
-from google.protobuf import json_format
 
 
 CEDICT_PATH = './data/cedict_1_0_ts_utf-8_mdbg.txt'
@@ -22,176 +14,180 @@ HSK_PATH = './data/hsk.tsv'
 TATOEBA_PATH = './data/tatoeba_examples.txt'
 PERCENTILE_PATH = './data/most_common_chinese_words_v7.csv'
 
-def update_cedict(client):
-  print('Reading CEDICT...')
-  new_entries = []
-  with open(CEDICT_PATH, 'r') as f:
-    for line in tqdm.tqdm(f.readlines()):
-      if line.startswith('#'):
+CEDICT_LINE_RE = re.compile(r'^(\S+)\s+(\S+)\s+\[(.+)\]\s*$')
+
+
+def is_surname_only(entry: dictionary_pb2.Entry) -> bool:
+  first_pinyin = entry.pinyin.split(' ')[0] if entry.pinyin else ''
+  starts_upper = bool(first_pinyin) and first_pinyin[0].isupper()
+  defs = list(entry.definitions)
+  return (
+      starts_upper
+      and bool(defs)
+      and all(d.definition.strip().lower().startswith('surname') for d in defs)
+  )
+
+
+def update_cedict(client: dict_client.DictClient):
+  print('Reading CC-CEDICT...')
+  added = 0
+  updated = 0
+  skipped_lines = 0
+
+  with open(CEDICT_PATH, 'r', encoding='utf-8') as f:
+    lines = f.readlines()
+
+  for raw_line in tqdm.tqdm(lines):
+    line = raw_line.strip()
+    if not line or line.startswith('#'):
+      continue
+    parts = line.rstrip('/').split('/')
+    head = parts[0]
+    definitions = [p for p in parts[1:] if p]
+    match = CEDICT_LINE_RE.match(head)
+    if not match:
+      skipped_lines += 1
+      print('No match for:', head)
+      continue
+
+    traditional, simplified, pinyin = match.groups()
+    existing_idx = client.get_entry_index(traditional, simplified, pinyin)
+
+    if existing_idx is None:
+      entry = client.dict.entries.add()
+      entry.traditional = traditional
+      entry.simplified = simplified
+      entry.pinyin = pinyin
+      for definition in definitions:
+        def_proto = entry.definitions.add()
+        def_proto.definition = definition
+      new_idx = len(client.dict.entries) - 1
+      client.register_entry(entry, new_idx)
+      added += 1
+    else:
+      entry = client.dict.entries[existing_idx]
+      existing_defs = [d.definition for d in entry.definitions]
+      if existing_defs == definitions:
         continue
-      line = line.strip()
-      line = line.rstrip('/')
-      parts = line.split('/')
-      char_and_pinyin = parts[0]
-      definitions = parts[1:]
-      matches = re.findall(r'(.+)\s(.+)\s\[(.+)\]', char_and_pinyin)
-      matches = matches[0]
-      if len(matches) != 3:
-        print('No match for:', char_and_pinyin)
-        continue
-      traditional, simplified, old_pinyin = matches
-      # Add new entries.
-      # TODO: even if word exists, need to make sure the definitions are different
-      # Also do we treat different tones as different entries?
-      if (not client.word_exists(traditional)
-          and not client.word_exists(simplified)):
-        new_entries.append(dictionary_pb2.Entry())
-        client.dict.entries.append(entry)
-      # TODO: Merge updated content for existing entries.
 
-  print(f'Added {len(new_entries)} new entries from CEDICT.')
+      # Preserve any hand-written definition examples by definition text.
+      preserved_examples = {
+          d.definition: d.example
+          for d in entry.definitions
+          if d.HasField('example')
+      }
+      new_def_set = set(definitions)
+      extra_defs_with_examples = [
+          (text, ex)
+          for text, ex in preserved_examples.items()
+          if text not in new_def_set
+      ]
+
+      del entry.definitions[:]
+      for definition in definitions:
+        def_proto = entry.definitions.add()
+        def_proto.definition = definition
+        if definition in preserved_examples:
+          def_proto.example.CopyFrom(preserved_examples[definition])
+      for text, ex in extra_defs_with_examples:
+        def_proto = entry.definitions.add()
+        def_proto.definition = text
+        def_proto.example.CopyFrom(ex)
+      updated += 1
+
+  print(
+      f'CC-CEDICT sync complete: added={added}, updated={updated}, '
+      f'skipped_lines={skipped_lines}.'
+  )
 
 
-def apply_chengyu_tags(client):
+def apply_chengyu_tags(client: dict_client.DictClient):
   print('Adding chengyu tags...')
-  with open(CHENGYU_PATH, 'r+') as f:
-    all_chengyu = [line.rstrip('\n') for line in f]
+  with open(CHENGYU_PATH, 'r', encoding='utf-8') as f:
+    all_chengyu = {line.rstrip('\n') for line in f if line.strip()}
 
+  tagged = 0
   for entry in client.dict.entries:
-    if (entry.traditional in all_chengyu
-        or entry.simplified in all_chengyu
-        and 'chengyu' not in entry.tags):
+    if (
+        (entry.traditional in all_chengyu or entry.simplified in all_chengyu)
+        and 'chengyu' not in entry.tags
+    ):
       entry.tags.append('chengyu')
+      tagged += 1
+  print(f'Added chengyu tag to {tagged} entries.')
 
 
-def apply_hsk_tags(client):
+def apply_hsk_tags(client: dict_client.DictClient):
   print('Adding HSK tags...')
-  hsk_by_trad = {}
-  hsk_by_simp = {}
+  hsk_by_trad: dict[str, str] = {}
+  hsk_by_simp: dict[str, str] = {}
 
-  with open(HSK_PATH, 'r+') as f:
+  with open(HSK_PATH, 'r', encoding='utf-8') as f:
     tsv_file = csv.reader(f, delimiter='\t')
     for hsk_trad, hsk_simp, hsk_level in tsv_file:
       hsk_by_trad[hsk_trad] = hsk_level
       hsk_by_simp[hsk_simp] = hsk_level
 
+  tagged = 0
   for entry in client.dict.entries:
-    if entry.traditional in hsk_by_trad:
-      level = hsk_by_trad[entry.traditional]
-      tag = f'HSK{level}'
-      if tag not in entry.tags:
-        entry.tags.append(tag)
-    if entry.simplified in hsk_by_simp:
-      level = hsk_by_simp[entry.simplified]
-      tag = f'HSK{level}'
-      if tag not in entry.tags:
-        entry.tags.append(tag)
+    level = hsk_by_trad.get(entry.traditional) or hsk_by_simp.get(entry.simplified)
+    if not level:
+      continue
+    tag = f'HSK{level}'
+    if tag not in entry.tags:
+      entry.tags.append(tag)
+      tagged += 1
+  print(f'Added HSK tags to {tagged} entries.')
 
 
-def add_example_sentences(client):
+def add_example_sentences(client: dict_client.DictClient):
+  import jieba
+
   print('Adding example sentences...')
-  with open(TATOEBA_PATH, 'r+') as f:
-    for line in tqdm.tqdm(list(f.readlines())):
-      words = jieba.lcut(line)
-      for word in words:
+  with open(TATOEBA_PATH, 'r', encoding='utf-8') as f:
+    for line in tqdm.tqdm(f.readlines()):
+      text = line.strip()
+      if not text:
+        continue
+      for word in jieba.lcut(text):
         entry_index = client.word_index(word)
-        if entry_index:
-          client.dict.entries[entry_index].examples.append(line)
+        if entry_index is not None:
+          entry = client.dict.entries[entry_index]
+          if len(entry.examples) < 5:
+            ex = entry.examples.add()
+            ex.example = text
 
 
-def update_percentile(
-    client: dict_client.DictClient,
-    entry: dictionary_pb2.Entry,
-):
-  print('Updating percentile...')
+def update_percentile(client: dict_client.DictClient):
+  print('Updating percentiles...')
+  updated = 0
+  with open(PERCENTILE_PATH, 'r', encoding='utf-8') as f:
+    reader = csv.DictReader(f)
+    for row in tqdm.tqdm(reader):
+      word = row['word']
+      pct = int(float(row['percentile']) * 100)
+      for idx in client.word_indices(word):
+        entry = client.dict.entries[idx]
+        if entry.percentile == 0 and not is_surname_only(entry):
+          entry.percentile = pct
+          updated += 1
+  print(f'Updated percentile on {updated} entries.')
+
 
 def main(args: argparse.Namespace):
   client = dict_client.DictClient()
 
-  print('UPDATE FLAG', args.update)
-  '''
+  print('UPDATE FLAGS:', args.update)
   if 'cedict' in args.update:
     update_cedict(client)
   if 'chengyu' in args.update:
     apply_chengyu_tags(client)
   if 'hsk' in args.update:
     apply_hsk_tags(client)
+  if 'percentile' in args.update:
+    update_percentile(client)
   if 'examples' in args.update:
     add_example_sentences(client)
-  '''
-
-
-  '''
-  # Temporary: clip all examples to 5.
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    while len(entry.examples) > 5:
-      del entry.examples[5]
-  '''
-
-  '''
-  # Temporary: populate new full definitions.
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    print('TEST ENTRY:', entry)
-    while entry.definitions_full:
-      del entry.definitions_full[0]
-    for definition in entry.definitions:
-      definition_proto = dictionary_pb2.Definition()
-      definition_proto.definition = definition
-      entry.definitions_full.append(definition_proto)
-  '''
-
-  '''
-  # Temporary: delete all old definitions before renaming
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    while entry.definitions_full:
-      del entry.definitions_full[0]
-  '''
-
-  '''
-  # Temporary: populate new full examples.
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    print('TEST ENTRY:', entry)
-    for example in entry.examples:
-      ex_proto = dictionary_pb2.Example()
-      ex_proto.example = example
-      entry.examples_full.append(ex_proto)
-  '''
-
-  '''
-  # Temporary: populate new full examples.
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    print('ENTRY:', entry)
-    while entry.examples:
-      del entry.examples[0]
-  '''
-
-  '''
-  # Temporary: populate new full examples.
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    print('ENTRY:', entry)
-    for ex in entry.examples_full:
-      entry.examples.append(ex)
-      #del entry.examples_full[0]
-
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    print('ENTRY:', entry)
-    while entry.examples_full:
-      del entry.examples_full[0]
-
-  # Update percentile for all entries.
-  with open(PERCENTILE_PATH, 'r+') as f:
-    lines = f.readlines()
-    for line in tqdm.tqdm(lines[1:]):
-      rank, word, occurrences, percentile = line.split(',')
-      if client.word_exists(word):
-        entry = client.dict.entries[client.word_index(word)]
-        entry.percentile = int(float(percentile) * 100)
-  '''
-
-  # Delete cedict tag from all entries.
-  for index, entry in enumerate(tqdm.tqdm(client.dict.entries)):
-    if 'cedict' in entry.tags:
-      entry.tags.remove('cedict')
 
   client.write()
 
@@ -199,10 +195,12 @@ def main(args: argparse.Namespace):
 if __name__ == '__main__':
   parser = argparse.ArgumentParser()
   parser.add_argument(
-      '--debug',
-      action=argparse.BooleanOptionalAction,
-      default=False,
+      '-u',
+      '--update',
+      nargs='+',
+      choices=['cedict', 'chengyu', 'hsk', 'percentile', 'examples'],
+      help='What to update',
+      default=['cedict', 'chengyu', 'hsk', 'percentile'],
   )
-  parser.add_argument('-u', '--update', nargs='+', help='What to update', default=['examples', 'chengyu'])
   args = parser.parse_args()
   main(args)
