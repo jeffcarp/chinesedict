@@ -11,7 +11,7 @@
     <ul class="flex list-none flex-row items-center text-end text-base">
 
       <li class="group me-7 last:me-0.5">
-        <a href="/random">
+        <a href="/random" rel="nofollow">
           <span class="decoration-primary-500 group-hover:underline group-hover:decoration-2 group-hover:underline-offset-2">
             &#x1F340; Random
           </span>

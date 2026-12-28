@@ -1,21 +1,30 @@
 import { error } from '@sveltejs/kit';
-import type { PageServerLoad } from './$types';
+import type { EntryGenerator, PageServerLoad } from './$types';
 import { getDictionary } from '$lib/stores';
 
-export const load: PageServerLoad = async ({ params, setHeaders }) => {
-  const dictionary = await getDictionary();
-  const entries = dictionary.filter(
-    item => item.tags?.includes(params.tag) ?? false
-  );
+export const prerender = true;
 
-  if (!entries) throw error(404, { message: 'Tag not found.' });
+export const entries: EntryGenerator = async () => {
+	const dictionary = await getDictionary();
+	const tags = new Set<string>();
+	for (const item of dictionary) {
+		for (const tag of item.tags ?? []) {
+			tags.add(tag);
+		}
+	}
+	return [...tags].map((tag) => ({ tag }));
+};
 
-  setHeaders({
-      'Cache-Control': 'public, max-age=604800'
-  });
+export const load: PageServerLoad = async ({ params }) => {
+	const dictionary = await getDictionary();
+	const entries = dictionary.filter((item) => item.tags?.includes(params.tag) ?? false);
 
-  return {
-      tag: params.tag,
-      entries: entries,
-  };
+	if (entries.length === 0) {
+		throw error(404, { message: 'Tag not found.' });
+	}
+
+	return {
+		tag: params.tag,
+		entries
+	};
 };
