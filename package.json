@@ -33,8 +33,6 @@
 		"vite": "^6.0.0"
 	},
 	"dependencies": {
-		"@tailwindcss/vite": "^4.0.3",
-		"fuse.js": "^7.1.0",
 		"minisearch": "^7.1.1"
 	}
 }
