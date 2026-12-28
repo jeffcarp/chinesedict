@@ -166,7 +166,7 @@
             <li>
                 <span>Tags:</span>
                 {#each allTags as tag}
-                    <a href="/tag/{tag}" class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded mr-2">{tag}</a>
+                    <a href="/tag/{tag.toLowerCase()}" class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded mr-2">{tag}</a>
                 {/each}
             </li>
         {/if}

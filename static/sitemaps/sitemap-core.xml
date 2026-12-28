@@ -11,36 +11,6 @@
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://chinesedict.fyi/tag/HSK1</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://chinesedict.fyi/tag/HSK2</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://chinesedict.fyi/tag/HSK3</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://chinesedict.fyi/tag/HSK4</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://chinesedict.fyi/tag/HSK5</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://chinesedict.fyi/tag/HSK6</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
     <loc>https://chinesedict.fyi/tag/chengyu</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
@@ -52,6 +22,36 @@
   </url>
   <url>
     <loc>https://chinesedict.fyi/tag/country</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://chinesedict.fyi/tag/hsk1</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://chinesedict.fyi/tag/hsk2</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://chinesedict.fyi/tag/hsk3</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://chinesedict.fyi/tag/hsk4</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://chinesedict.fyi/tag/hsk5</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://chinesedict.fyi/tag/hsk6</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>

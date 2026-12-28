@@ -4,7 +4,7 @@
 
 	$: title = `${data.tag} Chinese Vocabulary List (${data.entries.length} words) | ChineseDict`;
 	$: description = `Browse ${data.entries.length} ${data.tag} Chinese words with pinyin and English definitions on ChineseDict.`;
-	$: canonical = `https://chinesedict.fyi/tag/${encodeURIComponent(data.tag)}`;
+	$: canonical = `https://chinesedict.fyi/tag/${encodeURIComponent(data.slug)}`;
 </script>
 
 <svelte:head>

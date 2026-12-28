@@ -35,11 +35,11 @@
 <h4>Lists</h4>
 
 <p>
-  <a href="/tag/HSK1">HSK1</a>,
-  <a href="/tag/HSK2">HSK2</a>,
-  <a href="/tag/HSK3">HSK3</a>,
-  <a href="/tag/HSK4">HSK4</a>,
-  <a href="/tag/HSK5">HSK5</a>,
-  <a href="/tag/HSK6">HSK6</a>,
+  <a href="/tag/hsk1">HSK1</a>,
+  <a href="/tag/hsk2">HSK2</a>,
+  <a href="/tag/hsk3">HSK3</a>,
+  <a href="/tag/hsk4">HSK4</a>,
+  <a href="/tag/hsk5">HSK5</a>,
+  <a href="/tag/hsk6">HSK6</a>,
   <a href="/tag/chengyu">chengyu</a>
 </p>

@@ -51,7 +51,7 @@ async function main() {
 	const wordPercentile = new Map<string, number>();
 
 	for (const entry of data) {
-		for (const tag of entry.tags ?? []) tags.add(tag);
+		for (const tag of entry.tags ?? []) tags.add(tag.toLowerCase());
 		const prev = wordPercentile.get(entry.simplified) ?? -1;
 		const pct = entry.percentile ?? 0;
 		if (pct > prev) wordPercentile.set(entry.simplified, pct);
