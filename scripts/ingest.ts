@@ -227,7 +227,7 @@ async function run() {
 	const mmahGraphicsPath = path.join(root, 'data', 'upstream', 'mmah_graphics.txt');
 	const sqlitePath = path.join(root, 'data', 'chinesedict.sqlite');
 	const strokesDir = path.join(root, 'static', 'strokes');
-	const compactSearchPath = path.join(root, 'data', 'search_index_compact.json');
+	const compactSearchPath = path.join(root, 'static', 'search_index_compact.json');
 
 	console.log('1) Parsing CC-CEDICT...');
 	const entriesByKey = new Map<string, ParsedEntry>();
@@ -300,9 +300,11 @@ async function run() {
 
 	console.log('3) Applying data/overrides.jsonl...');
 	const overrides = loadOverrides(overridesPath);
+	const overrideKeys = new Set<string>();
 	const manualExamplesByKey = new Map<string, OverrideExample[]>();
 	for (const ov of overrides) {
 		const key = entryKey(ov.traditional, ov.simplified, ov.pinyin);
+		overrideKeys.add(key);
 		let entry = entriesByKey.get(key);
 		if (!entry) {
 			entry = {
@@ -502,7 +504,11 @@ async function run() {
 			entryIdsByWord.set(entry.traditional, tList);
 		}
 
-		if (entry.percentile > 1) {
+		const tags = tagSetByKey.get(key) ?? new Set<string>();
+		const hasImportantTag = [...tags].some(
+			(t) => t.startsWith('hsk') || t === 'chengyu'
+		);
+		if (entry.percentile > 1 || hasImportantTag || overrideKeys.has(key)) {
 			compactSearch.push([
 				entry.simplified,
 				entry.traditional,
@@ -547,7 +553,7 @@ async function run() {
 				ex.zh,
 				pinyin,
 				ex.english,
-				JSON.stringify(tokens),
+				JSON.stringify(tokens.map(toSimplified)),
 				ex.source,
 				ex.source_id ?? null,
 				ex.source_url ?? null
@@ -605,7 +611,7 @@ async function run() {
 				pair.zh,
 				pinyin,
 				pair.en,
-				JSON.stringify(tokens),
+				JSON.stringify(tokens.map(toSimplified)),
 				'tatoeba',
 				pair.id,
 				`https://tatoeba.org/en/sentences/show/${pair.id}`

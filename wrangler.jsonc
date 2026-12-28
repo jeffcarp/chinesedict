@@ -1,0 +1,20 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "chinesedict",
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "chinesedict",
+			"database_id": "d2bdb6a9-6e01-426c-8948-9ca24ff5ad25"
+		}
+	]
+}

@@ -1,39 +1,36 @@
 import { writable } from 'svelte/store';
 import { browser } from '$app/environment';
-import type { SearchEntry } from '$lib/search';
+import {
+	decodeCompactSearchIndex,
+	type CompactSearchTuple,
+	type SearchEntry
+} from '$lib/search';
 
 export const searchIndex = writable<SearchEntry[]>([]);
 export const searchIndexLoading = writable(true);
 
-export const getDictionary = async () => {
-	if (browser) {
-		return [];
-	}
-	try {
-		console.log('Loading dictionary on server...');
-		const start = Date.now();
-		const data = await import('../../static/full_dictionary.json');
-		console.log('Dictionary loaded on server, took', Date.now() - start, 'ms');
-		return data.default;
-	} catch (e) {
-		console.error('Failed to load dictionary on server:', e);
-		return [];
-	}
-};
+let pendingLoad: Promise<SearchEntry[]> | null = null;
 
 export const getSearchIndex = async (): Promise<SearchEntry[]> => {
-	if (browser) {
-		const response = await fetch(new URL('/full_search_index.json', window.location.origin));
-		const data: SearchEntry[] = await response.json();
+	if (!browser) {
+		return [];
+	}
+	if (pendingLoad) return pendingLoad;
+
+	pendingLoad = (async () => {
+		const response = await fetch(new URL('/search_index_compact.json', window.location.origin));
+		if (!response.ok) {
+			throw new Error(`Failed to fetch search index: HTTP ${response.status}`);
+		}
+		const tuples: CompactSearchTuple[] = await response.json();
+		const data = decodeCompactSearchIndex(tuples);
 		searchIndex.set(data);
 		searchIndexLoading.set(false);
 		return data;
-	}
-	try {
-		const data = await import('../../static/full_search_index.json');
-		return data.default as SearchEntry[];
-	} catch (e) {
-		console.error('Failed to load search index on server:', e);
-		return [];
-	}
+	})().catch((err) => {
+		pendingLoad = null;
+		throw err;
+	});
+
+	return pendingLoad;
 };

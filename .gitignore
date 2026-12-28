@@ -1,5 +1,6 @@
 .svelte-kit
 .netlify
+.wrangler
 build
 
 # Logs
@@ -19,6 +20,7 @@ TASKS.md
 
 # Generated / downloaded pipeline artifacts
 data/upstream/
+data/d1/
 data/*.sqlite*
 data/*.sql
 data/search_index_compact.json

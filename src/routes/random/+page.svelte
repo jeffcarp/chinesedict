@@ -4,7 +4,7 @@
 	import { get } from 'svelte/store';
 	import { getSearchIndex, searchIndex } from '$lib/stores';
 
-	let failed = false;
+	let failed = $state(false);
 
 	onMount(async () => {
 		try {

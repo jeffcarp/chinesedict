@@ -4,19 +4,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
 	buildSearchEngine,
+	buildWordLookupMap,
+	decodeCompactSearchIndex,
 	highlightMatches,
 	searchDictionary,
 	segmentText,
-	type SearchEngine,
-	type SearchEntry
+	type CompactSearchTuple,
+	type SearchEngine
 } from './search';
 
 let engine: SearchEngine;
 
 before(() => {
-	const indexPath = path.join(process.cwd(), 'static', 'full_search_index.json');
-	const entries: SearchEntry[] = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-	engine = buildSearchEngine(entries);
+	const indexPath = path.join(process.cwd(), 'static', 'search_index_compact.json');
+	const tuples: CompactSearchTuple[] = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+	engine = buildSearchEngine(decodeCompactSearchIndex(tuples));
 });
 
 describe('searchDictionary — English queries', () => {
@@ -144,6 +146,36 @@ describe('segmentText — Simplified, Traditional, and edge cases', () => {
 		assert.ok(segs.includes('你好'));
 		assert.ok(segs.includes('我们'));
 		assert.ok(segs.includes('吃饭'));
+	});
+});
+
+describe('decodeCompactSearchIndex', () => {
+	it('decodes compact tuples into SearchEntry objects and includes manual override 雪狼', () => {
+		const decoded = decodeCompactSearchIndex([
+			['雪狼', '雪狼', ['xue3', 'lang2'], ['snow wolf'], 0]
+		]);
+		assert.deepEqual(decoded, [
+			{
+				simplified: '雪狼',
+				traditional: '雪狼',
+				pinyin: ['xue3', 'lang2'],
+				definitions: [{ definition: 'snow wolf' }],
+				percentile: 0
+			}
+		]);
+		assert.equal(searchDictionary(engine, '雪狼')[0]?.simplified, '雪狼');
+	});
+});
+
+describe('buildWordLookupMap', () => {
+	it('indexes simplified & traditional headwords sorted by percentile descending', () => {
+		const entries = decodeCompactSearchIndex([
+			['还', '還', ['Huan2'], ['surname Huan'], 0],
+			['还', '還', ['hai2'], ['still; yet'], 99]
+		]);
+		const map = buildWordLookupMap(entries);
+		assert.equal(map.get('还')?.[0].pinyin[0], 'hai2');
+		assert.equal(map.get('還')?.[0].pinyin[0], 'hai2');
 	});
 });
 

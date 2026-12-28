@@ -1,10 +1,12 @@
 <script lang="ts">
-	/** @type {import('./$types').PageData} */
-	export let data;
+	import type { PageData } from './$types';
+	import { formatPinyin } from '$lib/pinyin';
 
-	$: title = `${data.tag} Chinese Vocabulary List (${data.entries.length} words) | ChineseDict`;
-	$: description = `Browse ${data.entries.length} ${data.tag} Chinese words with pinyin and English definitions on ChineseDict.`;
-	$: canonical = `https://chinesedict.fyi/tag/${encodeURIComponent(data.slug)}`;
+	let { data }: { data: PageData } = $props();
+
+	const title = $derived(`${data.tag} Chinese Vocabulary List (${data.entries.length} words) | ChineseDict`);
+	const description = $derived(`Browse ${data.entries.length} ${data.tag} Chinese words with pinyin and English definitions on ChineseDict.`);
+	const canonical = $derived(`https://chinesedict.fyi/tag/${encodeURIComponent(data.slug)}`);
 </script>
 
 <svelte:head>
@@ -24,11 +26,11 @@
 <ul class="grid grid-cols-2 md:grid-cols-4 gap-4">
     {#each data.entries as entry}
         <li>
-            <div class="">
+            <div>
                 <a class="text-3xl" href="/word/{entry.simplified}">{entry.simplified}</a>
             </div>
-            <div class="text-xs text-gray-500 mb-1">{entry.pinyin}</div>
-            <div class="text-sm text-gray-700 dark:text-gray-300">{entry.definitions[0].definition}</div>
+            <div class="text-xs text-gray-500 mb-1">{entry.pinyinMarked || formatPinyin(entry.pinyin)}</div>
+            <div class="text-sm text-gray-700 dark:text-gray-300">{entry.firstDefinition}</div>
         </li>
     {/each}
 </ul>

@@ -1,15 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const SITE_URL = 'https://chinesedict.fyi';
 const MAX_URLS_PER_SITEMAP = 45_000;
-
-interface DictionaryEntry {
-	simplified: string;
-	traditional: string;
-	tags?: string[];
-	percentile?: number;
-}
 
 function escapeXml(value: string): string {
 	return value
@@ -40,51 +34,44 @@ function renderSitemapIndex(sitemaps: string[], lastmod: string): string {
 
 async function main() {
 	const root = process.cwd();
-	const dictPath = path.join(root, 'static', 'full_dictionary.json');
+	const sqlitePath = path.join(root, 'data', 'chinesedict.sqlite');
 	const sitemapsDir = path.join(root, 'static', 'sitemaps');
-	const data: DictionaryEntry[] = JSON.parse(await fs.readFile(dictPath, 'utf-8'));
+
+	const db = new DatabaseSync(sqlitePath, { readOnly: true });
+	const tagRows = db
+		.prepare('SELECT DISTINCT tag FROM entry_tags ORDER BY tag ASC')
+		.all() as { tag: string }[];
+	const wordRows = db
+		.prepare(
+			`SELECT simplified, MAX(percentile) AS pct
+			 FROM entries
+			 GROUP BY simplified
+			 ORDER BY pct DESC, simplified ASC`
+		)
+		.all() as { simplified: string; pct: number }[];
+	db.close();
 
 	await fs.rm(sitemapsDir, { recursive: true, force: true });
 	await fs.mkdir(sitemapsDir, { recursive: true });
 
-	const tags = new Set<string>();
-	const wordPercentile = new Map<string, number>();
-
-	for (const entry of data) {
-		for (const tag of entry.tags ?? []) tags.add(tag.toLowerCase());
-		const prev = wordPercentile.get(entry.simplified) ?? -1;
-		const pct = entry.percentile ?? 0;
-		if (pct > prev) wordPercentile.set(entry.simplified, pct);
-	}
-
-	// Put high-frequency words first so sitemap-words-1.xml prioritizes the most useful terms.
-	const sortedWords = [...wordPercentile.entries()].sort((a, b) => {
-		if (a[1] !== b[1]) return b[1] - a[1];
-		return a[0].localeCompare(b[0]);
-	});
-
 	const sitemapUrls: string[] = [];
 
-	// Core static + tag pages
 	const coreUrls = [
 		{ loc: `${SITE_URL}/`, changefreq: 'weekly', priority: '1.0' },
 		{ loc: `${SITE_URL}/about`, changefreq: 'monthly', priority: '0.5' },
-		...[...tags]
-			.sort()
-			.map((tag) => ({
-				loc: `${SITE_URL}/tag/${encodeURIComponent(tag)}`,
-				changefreq: 'monthly',
-				priority: '0.8'
-			}))
+		...tagRows.map(({ tag }) => ({
+			loc: `${SITE_URL}/tag/${encodeURIComponent(tag)}`,
+			changefreq: 'monthly',
+			priority: '0.8'
+		}))
 	];
 	await fs.writeFile(path.join(sitemapsDir, 'sitemap-core.xml'), renderUrlSet(coreUrls));
 	sitemapUrls.push(`${SITE_URL}/sitemaps/sitemap-core.xml`);
 
-	// Chunked word pages (unique simplified headwords; traditional forms are included in titles/meta)
 	let chunkIndex = 1;
-	for (let i = 0; i < sortedWords.length; i += MAX_URLS_PER_SITEMAP) {
-		const chunk = sortedWords.slice(i, i + MAX_URLS_PER_SITEMAP).map(([word, pct]) => ({
-			loc: `${SITE_URL}/word/${encodeURIComponent(word)}`,
+	for (let i = 0; i < wordRows.length; i += MAX_URLS_PER_SITEMAP) {
+		const chunk = wordRows.slice(i, i + MAX_URLS_PER_SITEMAP).map(({ simplified, pct }) => ({
+			loc: `${SITE_URL}/word/${encodeURIComponent(simplified)}`,
 			priority: pct >= 90 ? '0.7' : pct >= 50 ? '0.5' : '0.4'
 		}));
 		const filename = `sitemap-words-${chunkIndex}.xml`;
@@ -100,7 +87,7 @@ async function main() {
 	);
 
 	console.log(
-		`Generated sitemap.xml with ${sitemapUrls.length} child sitemaps (${coreUrls.length} core + ${sortedWords.length} words).`
+		`Generated sitemap.xml with ${sitemapUrls.length} child sitemaps (${coreUrls.length} core + ${wordRows.length} words).`
 	);
 }
 

@@ -1,36 +1,33 @@
 import { error } from '@sveltejs/kit';
-import type { EntryGenerator, PageServerLoad } from './$types';
-import { getDictionary } from '$lib/stores';
+import type { PageServerLoad } from './$types';
+import { getTagPageData } from '$lib/server/db';
 
-export const prerender = true;
+function formatDisplayTag(slug: string): string {
+	if (/^hsk\d+$/i.test(slug)) return slug.toUpperCase();
+	return slug;
+}
 
-export const entries: EntryGenerator = async () => {
-	const dictionary = await getDictionary();
-	const tags = new Set<string>();
-	for (const item of dictionary) {
-		for (const tag of item.tags ?? []) {
-			tags.add(tag.toLowerCase());
-		}
+export const load: PageServerLoad = async ({ params, platform, setHeaders }) => {
+	const db = platform?.env?.DB;
+	if (!db) {
+		throw error(503, {
+			message: 'Dictionary database is unavailable.'
+		});
 	}
-	return [...tags].map((tag) => ({ tag }));
-};
 
-export const load: PageServerLoad = async ({ params }) => {
-	const dictionary = await getDictionary();
 	const slug = params.tag.toLowerCase();
-	let displayTag = params.tag;
-	const entries = dictionary.filter((item) => {
-		const matched = (item.tags ?? []).find((t: string) => t.toLowerCase() === slug);
-		if (matched) displayTag = matched;
-		return Boolean(matched);
-	});
+	const entries = await getTagPageData(db, slug);
 
 	if (entries.length === 0) {
 		throw error(404, { message: 'Tag not found.' });
 	}
 
+	setHeaders({
+		'Cache-Control': 'public, max-age=604800, s-maxage=2592000'
+	});
+
 	return {
-		tag: displayTag,
+		tag: formatDisplayTag(slug),
 		slug,
 		entries
 	};

@@ -1,0 +1,22 @@
+/*
+  Cache-Control: public, max-age=86400
+
+/strokes/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/favicon.png
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/search_index_compact.json
+  ! Cache-Control
+  Cache-Control: public, max-age=86400, s-maxage=604800
+
+/sitemap.xml
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/sitemaps/*
+  ! Cache-Control
+  Cache-Control: public, max-age=604800
