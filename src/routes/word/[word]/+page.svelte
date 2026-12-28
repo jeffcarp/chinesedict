@@ -1,10 +1,14 @@
 <script lang="ts">
-    /** @type {import('./$types').PageData} */
-    export let data;
+    import type { PageData } from './$types';
+    export let data: PageData;
+
+    $: primary = data.entries[0];
+    $: allTags = [...new Set(data.entries.flatMap((e) => e.tags ?? []))];
+    $: maxPercentile = data.entries.reduce((max, e) => Math.max(max, e.percentile ?? 0), 0);
 </script>
 
 <svelte:head>
-    <title>{data.entry.simplified} ChineseDict</title>
+    <title>{data.word} ChineseDict</title>
 </svelte:head>
 
 <style>
@@ -23,65 +27,87 @@
     }
 </style>
 
-<section class="flex text-5xl mb-8">
-    {#each data.entry.simplified.split('') as char, i}
-        <div class="flex flex-col items-center">
-            <ruby>
-                <a class="text-bold" href="/word/{char}">{char}</a>
-                <rt class="text-xs text-gray-400">{data.entry.pinyin[i]}</rt>
-            </ruby>
-            <span class="text-gray-600 text-3xl mt-1">{data.entry.traditional[i]}</span>
-            {#if data.entry.characters}
-                <span class="text-gray-600 text-sm mt-1">{data.entry.characters[i]}</span>
-            {/if}
-        </div>
-    {/each}
-</section>
-
-<ol class="list-decimal list-inside">
-    {#each data.entry.definitions as def}
-        <li class="pb-6">
-            <span class="text-lg font-bold">{def.definition}</span>
-                {#if def.example}
-                    <div class="px-4 py-2">
-                        <ruby>
-                            {#each def.example.example.split('') as char}
-                                <span>{char}</span>
-                                <rt class="text-xs text-gray-400">{def.example.pinyin[def.example.example.slice(0, def.example.example.indexOf(char)).split('').filter(c => /[\u4e00-\u9fff]/.test(c)).length]}</rt>
-                            {/each}
-                        </ruby>
-                        <div class="text-gray-700 dark:text-gray-300">{def.example.translation}</div>
-                    </div>
+{#if data.entries.length > 1}
+    <div class="mb-6 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+        <span>{data.entries.length} readings:</span>
+        {#each data.entries as entry, i}
+            <a
+                href="#entry-{i}"
+                class="px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 no-underline text-gray-900 dark:text-gray-100"
+            >
+                {entry.pinyin.join(' ')}{#if entry.traditional !== entry.simplified}
+                    <span class="text-gray-500 dark:text-gray-400"> ({entry.traditional})</span>
                 {/if}
-        </li>
-    {/each}
-</ol>
-
-{#if data.entry.examples && data.entry.examples.length > 0}
-    <div class="my-8">
-        <h3 class="text-2xl mb-6 font-bold">Examples</h3>
-        {#each data.entry.examples as example}
-            <div class="mb-6">
-                <div class="text-gray-700 dark:text-gray-300">{example.example}</div>
-            </div>
+            </a>
         {/each}
     </div>
 {/if}
+
+<div class="divide-y divide-gray-200 dark:divide-gray-700">
+    {#each data.entries as entry, i}
+        <article id="entry-{i}" class={i > 0 ? 'pt-8 mt-4' : ''}>
+            <section class="flex flex-wrap text-5xl mb-6">
+                {#each entry.simplified.split('') as char, charIndex}
+                    <div class="flex flex-col items-center">
+                        <ruby>
+                            <a class="text-bold" href="/word/{char}">{char}</a>
+                            <rt class="text-xs text-gray-400">{entry.pinyin[charIndex] ?? ''}</rt>
+                        </ruby>
+                        <span class="text-gray-600 dark:text-gray-400 text-3xl mt-1">{entry.traditional[charIndex] ?? ''}</span>
+                        {#if entry.characters}
+                            <span class="text-gray-600 text-sm mt-1">{entry.characters[charIndex] ?? ''}</span>
+                        {/if}
+                    </div>
+                {/each}
+            </section>
+
+            <ol class="list-decimal list-inside">
+                {#each entry.definitions as def}
+                    <li class="pb-4">
+                        <span class="text-lg font-bold">{def.definition}</span>
+                        {#if def.example}
+                            <div class="px-4 py-2">
+                                <ruby>
+                                    {#each def.example.example.split('') as char}
+                                        <span>{char}</span>
+                                        <rt class="text-xs text-gray-400">{def.example.pinyin[def.example.example.slice(0, def.example.example.indexOf(char)).split('').filter((c) => /[\u4e00-\u9fff]/.test(c)).length]}</rt>
+                                    {/each}
+                                </ruby>
+                                <div class="text-gray-700 dark:text-gray-300">{def.example.translation}</div>
+                            </div>
+                        {/if}
+                    </li>
+                {/each}
+            </ol>
+
+            {#if entry.examples && entry.examples.length > 0}
+                <div class="my-6">
+                    <h3 class="text-2xl mb-4 font-bold">Examples</h3>
+                    {#each entry.examples as example}
+                        <div class="mb-4">
+                            <div class="text-gray-700 dark:text-gray-300">{example.example}</div>
+                        </div>
+                    {/each}
+                </div>
+            {/if}
+        </article>
+    {/each}
+</div>
 
 <section class="my-8 text-base">
     <h3 class="text-2xl mb-6 font-bold">Info</h3>
 
     <ul class="list-disc list-inside space-y-2 ml-4">
-        <li><a href="https://en.wiktionary.org/wiki/{data.entry.simplified}">Wiktionary: {data.entry.simplified}</a></li>
-        <li><a href="https://www.mdbg.net/chinese/dictionary?wdqb={data.entry.simplified}">MDBG: {data.entry.simplified}</a></li>
-        <li>Examples with {data.entry.simplified} on <a href="https://tatoeba.org/en/sentences/search?from=cmn&query={data.entry.simplified}&to=eng">Tatoeba</a></li>
-        {#if data.entry.percentile}
-            <li>Percentile: {data.entry.percentile} <span class="text-gray-500 text-xs">(higher is more common)</span></li>
+        <li><a href="https://en.wiktionary.org/wiki/{primary.simplified}">Wiktionary: {primary.simplified}</a></li>
+        <li><a href="https://www.mdbg.net/chinese/dictionary?wdqb={primary.simplified}">MDBG: {primary.simplified}</a></li>
+        <li>Examples with {primary.simplified} on <a href="https://tatoeba.org/en/sentences/search?from=cmn&query={primary.simplified}&to=eng">Tatoeba</a></li>
+        {#if maxPercentile > 0}
+            <li>Percentile: {maxPercentile} <span class="text-gray-500 text-xs">(higher is more common)</span></li>
         {/if}
-        {#if data.entry.tags && data.entry.tags.length > 0}
+        {#if allTags.length > 0}
             <li>
                 <span>Tags:</span>
-                {#each data.entry.tags as tag}
+                {#each allTags as tag}
                     <a href="/tag/{tag}" class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded mr-2">{tag}</a>
                 {/each}
             </li>
