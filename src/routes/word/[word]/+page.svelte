@@ -4,6 +4,17 @@
 
     export let data: PageData;
 
+    const HAN_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+
+    function buildRubyPairs(text: string, pinyin?: string[]): { char: string; rt: string }[] {
+        if (!pinyin || pinyin.length === 0) return [];
+        let pinyinIndex = 0;
+        return text.split('').map((char) => ({
+            char,
+            rt: HAN_CHAR_RE.test(char) ? formatPinyin([pinyin[pinyinIndex++] ?? '']) : ''
+        }));
+    }
+
     function truncate(text: string, maxLen: number): string {
         if (text.length <= maxLen) return text;
         const cut = text.slice(0, maxLen - 1);
@@ -124,14 +135,21 @@
                     <li class="pb-4">
                         <span class="text-lg font-bold">{def.definition}</span>
                         {#if def.example}
+                            {@const rubyPairs = buildRubyPairs(def.example.example, def.example.pinyin)}
+                            {@const english = def.example.english ?? def.example.translation}
                             <div class="px-4 py-2">
-                                <ruby>
-                                    {#each def.example.example.split('') as char}
-                                        <span>{char}</span>
-                                        <rt class="text-xs text-gray-400">{def.example.pinyin[def.example.example.slice(0, def.example.example.indexOf(char)).split('').filter((c) => /[\u4e00-\u9fff]/.test(c)).length]}</rt>
-                                    {/each}
-                                </ruby>
-                                <div class="text-gray-700 dark:text-gray-300">{def.example.translation}</div>
+                                {#if rubyPairs.length > 0}
+                                    <ruby>
+                                        {#each rubyPairs as pair}
+                                            <span>{pair.char}</span>{#if pair.rt}<rt class="text-xs text-gray-400">{pair.rt}</rt>{/if}
+                                        {/each}
+                                    </ruby>
+                                {:else}
+                                    <div class="text-lg">{def.example.example}</div>
+                                {/if}
+                                {#if english}
+                                    <div class="text-gray-700 dark:text-gray-300">{english}</div>
+                                {/if}
                             </div>
                         {/if}
                     </li>

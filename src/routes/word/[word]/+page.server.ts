@@ -14,8 +14,9 @@ interface DictionaryEntry {
         definition: string;
         example?: {
             example: string;
-            pinyin: string[];
-            translation: string;
+            pinyin?: string[];
+            english?: string;
+            translation?: string;
         };
     }[];
 }
