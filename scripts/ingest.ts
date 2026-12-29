@@ -96,6 +96,50 @@ export function matchDefinitionIndex(
 	return null;
 }
 
+/**
+ * Extracts multi-word English chunks from a CC-CEDICT definition line
+ * (e.g. "to look after; to take care of" -> ["look after", "take care of"]).
+ * Single-word chunks are excluded to avoid ambiguous false positives.
+ */
+export function extractDefinitionPhrases(definition: string): string[] {
+	const chunks = definition
+		.toLowerCase()
+		.replace(/\([^)]*\)/g, ' ')
+		.replace(/\[[^\]]*\]/g, ' ')
+		.split(/[;,]/)
+		.map((s) => s.trim().replace(/^to\s+/, '').trim())
+		.filter((s) => s.includes(' ') && s.length >= 6 && s.length <= 32 && /^[a-z0-9' -]+$/.test(s));
+	return [...new Set(chunks)];
+}
+
+/**
+ * Returns the unique matching definition ID if an example's English translation
+ * matches a multi-word phrase from exactly one definition across all readings of a word.
+ */
+export function findUniqueHeuristicDefinition(
+	english: string,
+	definitions: { defId: number; entryId: number; phrases: string[]; regexes?: RegExp[] }[]
+): { defId: number; entryId: number } | null {
+	if (!english || definitions.length === 0) return null;
+	const enLower = english.toLowerCase();
+	let matched: { defId: number; entryId: number } | null = null;
+
+	for (const def of definitions) {
+		const hit = def.regexes
+			? def.regexes.some((re) => re.test(enLower))
+			: def.phrases.some((phrase) => {
+					const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+					return new RegExp(`\\b${escaped}\\b`, 'i').test(enLower);
+				});
+		if (hit) {
+			if (matched !== null) return null; // ambiguous across 2+ definitions
+			matched = { defId: def.defId, entryId: def.entryId };
+		}
+	}
+
+	return matched;
+}
+
 export function parseCedictLine(rawLine: string): ParsedEntry | null {
 	const line = rawLine.trim();
 	if (!line || line.startsWith('#')) return null;
@@ -732,6 +776,88 @@ async function run() {
 		}
 	}
 
+	// Stage B: promote unambiguous Tatoeba examples matching a unique multi-word phrase
+	// to their specific definition (max 1 auto-promoted sentence per definition; manual always wins).
+	const filledDefIds = new Set<number>();
+	for (const row of db
+		.prepare('SELECT definition_id FROM entry_examples WHERE definition_id IS NOT NULL')
+		.all() as { definition_id: number }[]) {
+		filledDefIds.add(row.definition_id);
+	}
+
+	const linkRows = db
+		.prepare(
+			`SELECT e.simplified, e.id AS entry_id, ee.example_id, ex.english
+			 FROM entry_examples ee
+			 JOIN entries e ON e.id = ee.entry_id
+			 JOIN examples ex ON ex.id = ee.example_id
+			 WHERE ex.source = 'tatoeba' AND ee.definition_id IS NULL
+			 ORDER BY ex.id ASC`
+		)
+		.all() as { simplified: string; entry_id: number; example_id: number; english: string }[];
+
+	const wordsWithTatoeba = new Map<
+		string,
+		{ entryIds: Set<number>; examples: Map<number, string> }
+	>();
+	for (const r of linkRows) {
+		let w = wordsWithTatoeba.get(r.simplified);
+		if (!w) {
+			w = { entryIds: new Set(), examples: new Map() };
+			wordsWithTatoeba.set(r.simplified, w);
+		}
+		w.entryIds.add(r.entry_id);
+		if (!w.examples.has(r.example_id)) w.examples.set(r.example_id, r.english);
+	}
+
+	const defQuery = db.prepare(
+		'SELECT id, entry_id, definition FROM definitions WHERE entry_id = ? ORDER BY position ASC'
+	);
+	const promoteStmt = db.prepare(
+		`INSERT OR REPLACE INTO entry_examples (entry_id, example_id, definition_id, match_method)
+		 VALUES (?, ?, ?, 'heuristic')`
+	);
+	const deleteSiblingStmt = db.prepare(
+		`DELETE FROM entry_examples
+		 WHERE entry_id = ? AND example_id = ? AND definition_id IS NULL`
+	);
+
+	let heuristicPromoted = 0;
+	for (const w of wordsWithTatoeba.values()) {
+		const wordDefs: { defId: number; entryId: number; phrases: string[]; regexes: RegExp[] }[] = [];
+		for (const eid of w.entryIds) {
+			const defs = defQuery.all(eid) as { id: number; entry_id: number; definition: string }[];
+			for (const d of defs) {
+				const phrases = extractDefinitionPhrases(d.definition);
+				if (phrases.length === 0) continue;
+				wordDefs.push({
+					defId: d.id,
+					entryId: d.entry_id,
+					phrases,
+					regexes: phrases.map(
+						(p) => new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+					)
+				});
+			}
+		}
+		if (wordDefs.length === 0) continue;
+
+		for (const [exId, english] of w.examples) {
+			const match = findUniqueHeuristicDefinition(english, wordDefs);
+			if (!match || filledDefIds.has(match.defId)) continue;
+
+			promoteStmt.run(match.entryId, exId, match.defId);
+			for (const siblingEntryId of w.entryIds) {
+				if (siblingEntryId !== match.entryId) {
+					deleteSiblingStmt.run(siblingEntryId, exId);
+				}
+			}
+			filledDefIds.add(match.defId);
+			heuristicPromoted++;
+		}
+	}
+	console.log(`   Stage B promoted ${heuristicPromoted} unambiguous Tatoeba examples to definitions.`);
+
 	db.exec(`
 		CREATE INDEX idx_entries_simplified ON entries(simplified);
 		CREATE INDEX idx_entries_traditional ON entries(traditional);
@@ -754,6 +880,7 @@ async function run() {
 		tags: (db.prepare('SELECT COUNT(*) AS c FROM entry_tags').get() as { c: number }).c,
 		strokeFiles: strokeFilesWritten,
 		tatoebaLinked: tatoebaInserted,
+		heuristicPromoted,
 		compactSearchEntries: compactSearch.length,
 		sqliteSizeMB: (fs.statSync(sqlitePath).size / 1e6).toFixed(2),
 		compactSearchSizeMB: (fs.statSync(compactSearchPath).size / 1e6).toFixed(2)

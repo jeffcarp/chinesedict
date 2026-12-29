@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
 	alignSentencePinyin,
+	extractDefinitionPhrases,
+	findUniqueHeuristicDefinition,
 	loadOverrides,
 	matchDefinitionIndex,
 	parseCedictLine,
@@ -129,5 +131,35 @@ describe('matchDefinitionIndex', () => {
 	it('returns null when missing or unmatched', () => {
 		assert.equal(matchDefinitionIndex(undefined, defs), null);
 		assert.equal(matchDefinitionIndex('nonexistent sense', defs), null);
+	});
+});
+
+describe('extractDefinitionPhrases & findUniqueHeuristicDefinition', () => {
+	it('extracts multi-word chunks and ignores parentheticals and single words', () => {
+		assert.deepEqual(
+			extractDefinitionPhrases('Jackie Chan (1954-), kungfu film and Cantopop star'),
+			['jackie chan', 'kungfu film and cantopop star']
+		);
+		assert.deepEqual(
+			extractDefinitionPhrases('to look after; to take care of; watch'),
+			['look after', 'take care of']
+		);
+	});
+
+	it('promotes only unambiguous matches across all readings', () => {
+		const defs = [
+			{ defId: 1, entryId: 10, phrases: ['succeed in life', 'become somebody'] },
+			{ defId: 2, entryId: 11, phrases: ['jackie chan'] }
+		];
+		assert.deepEqual(findUniqueHeuristicDefinition("He's Jackie Chan.", defs), {
+			defId: 2,
+			entryId: 11
+		});
+		assert.equal(findUniqueHeuristicDefinition('No match here.', defs), null);
+		const ambiguous = [
+			{ defId: 1, entryId: 10, phrases: ['look after'] },
+			{ defId: 2, entryId: 11, phrases: ['look after'] }
+		];
+		assert.equal(findUniqueHeuristicDefinition('Please look after him.', ambiguous), null);
 	});
 });

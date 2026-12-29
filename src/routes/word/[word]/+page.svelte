@@ -55,6 +55,19 @@
 	);
 	const lookupMap = $derived(buildWordLookupMap($searchIndex));
 
+	const sharedExamples = $derived.by(() => {
+		const seen = new Set<number>();
+		const list = [];
+		for (const e of data.entries) {
+			for (const ex of e.examples) {
+				if (seen.has(ex.id)) continue;
+				seen.add(ex.id);
+				list.push(ex);
+			}
+		}
+		return list;
+	});
+
 	const primaryChars = $derived.by(() => {
 		const seen = new Set<string>();
 		const list: string[] = [];
@@ -237,45 +250,45 @@
 					</li>
 				{/each}
 			</ol>
-
-			{#if entry.examples.length > 0}
-				<section class="my-6">
-					<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-						<h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
-							Examples
-							<span class="text-xs font-normal text-gray-500 dark:text-gray-400 ml-1">
-								hover any word for quick definition
-							</span>
-						</h3>
-						{#if entry.examples.length > 1}
-							<label class="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-								<span>Sort</span>
-								<select
-									bind:value={exampleSort}
-									class="rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-								>
-									<option value="default">Default</option>
-									<option value="easiest">Easiest</option>
-									<option value="shortest">Shortest</option>
-								</select>
-							</label>
-						{/if}
-					</div>
-					<div class="space-y-3">
-						{#each sortExamples(entry.examples, exampleSort, lookupMap) as example (example.id)}
-							<ExampleSentence
-								{example}
-								headword={entry.simplified}
-								{lookupMap}
-								{speechLang}
-							/>
-						{/each}
-					</div>
-				</section>
-			{/if}
 		</article>
 	{/each}
 </div>
+
+{#if sharedExamples.length > 0}
+	<section class="my-10">
+		<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+			<h3 class="text-xl font-bold text-gray-900 dark:text-gray-100">
+				Examples
+				<span class="text-xs font-normal text-gray-500 dark:text-gray-400 ml-1">
+					hover any word for quick definition
+				</span>
+			</h3>
+			{#if sharedExamples.length > 1}
+				<label class="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+					<span>Sort</span>
+					<select
+						bind:value={exampleSort}
+						class="rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+					>
+						<option value="default">Default</option>
+						<option value="easiest">Easiest</option>
+						<option value="shortest">Shortest</option>
+					</select>
+				</label>
+			{/if}
+		</div>
+		<div class="space-y-3">
+			{#each sortExamples(sharedExamples, exampleSort, lookupMap) as example (example.id)}
+				<ExampleSentence
+					{example}
+					headword={primary.simplified}
+					{lookupMap}
+					{speechLang}
+				/>
+			{/each}
+		</div>
+	</section>
+{/if}
 
 {#if primaryChars.length > 0}
 	<section class="my-10">
