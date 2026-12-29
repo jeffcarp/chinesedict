@@ -6,6 +6,7 @@
 	import { searchIndex } from '$lib/stores';
 	import { speakChinese, type SpeechLang } from '$lib/speech';
 	import ExampleSentence from '../../../components/ExampleSentence.svelte';
+	import FrequencyHistogram from '../../../components/FrequencyHistogram.svelte';
 	import StrokeOrderViewer from '../../../components/StrokeOrderViewer.svelte';
 
 	const HAN_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
@@ -320,27 +321,9 @@
 						{percentileLabel(maxPercentile)} · {formatOrdinal(maxPercentile)} percentile
 					</span>
 				</div>
-				<div
-					class="h-2.5 w-full rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden"
-					role="progressbar"
-					aria-valuenow={maxPercentile}
-					aria-valuemin={0}
-					aria-valuemax={100}
-					aria-label="Word frequency percentile"
-				>
-					<div
-						class="h-full rounded-full transition-all {maxPercentile >= 80
-							? 'bg-emerald-500'
-							: maxPercentile >= 50
-								? 'bg-blue-500'
-								: maxPercentile >= 20
-									? 'bg-amber-500'
-									: 'bg-gray-400'}"
-						style="width: {Math.max(4, Math.min(100, maxPercentile))}%"
-					></div>
-				</div>
+				<FrequencyHistogram percentile={maxPercentile} />
 				<p class="text-xs text-gray-500 dark:text-gray-400 mt-1.5 mb-0">
-					Higher means more common in modern Chinese text.
+					Word usage frequency (log scale) across ranked Chinese words; right is more common.
 				</p>
 			</div>
 		{/if}
