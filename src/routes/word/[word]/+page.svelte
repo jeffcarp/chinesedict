@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import { formatPinyin } from '$lib/pinyin';
-	import { formatOrdinal, percentileLabel } from '$lib/example';
+	import { formatOrdinal, percentileLabel, sortExamples, type ExampleSortMode } from '$lib/example';
 	import { buildWordLookupMap } from '$lib/search';
 	import { searchIndex } from '$lib/stores';
 	import { speakChinese, type SpeechLang } from '$lib/speech';
@@ -14,6 +14,7 @@
 	let { data }: { data: PageData } = $props();
 
 	let speechLang = $state<SpeechLang>('zh-CN');
+	let exampleSort = $state<ExampleSortMode>('default');
 	let copiedText = $state<string | null>(null);
 	let copyTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -224,14 +225,29 @@
 
 			{#if entry.examples.length > 0}
 				<section class="my-6">
-					<h3 class="text-lg font-semibold mb-3 text-gray-900 dark:text-gray-100">
-						Examples
-						<span class="text-xs font-normal text-gray-500 dark:text-gray-400 ml-1">
-							hover any word for quick definition
-						</span>
-					</h3>
+					<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+						<h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
+							Examples
+							<span class="text-xs font-normal text-gray-500 dark:text-gray-400 ml-1">
+								hover any word for quick definition
+							</span>
+						</h3>
+						{#if entry.examples.length > 1}
+							<label class="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+								<span>Sort</span>
+								<select
+									bind:value={exampleSort}
+									class="rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+								>
+									<option value="default">Default</option>
+									<option value="easiest">Easiest</option>
+									<option value="shortest">Shortest</option>
+								</select>
+							</label>
+						{/if}
+					</div>
 					<div class="space-y-3">
-						{#each entry.examples as example (example.id)}
+						{#each sortExamples(entry.examples, exampleSort, lookupMap) as example (example.id)}
 							<ExampleSentence
 								{example}
 								headword={entry.simplified}

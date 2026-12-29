@@ -120,3 +120,41 @@ export function formatOrdinal(n: number): string {
 			return `${n}th`;
 	}
 }
+
+export type ExampleSortMode = 'default' | 'shortest' | 'easiest';
+
+export interface SortableExample {
+	zhSimplified: string;
+	tokens: string[];
+	source: string;
+}
+
+export function averageTokenPercentile(
+	tokens: string[],
+	lookupMap: Map<string, { percentile: number }[]>
+): number {
+	if (tokens.length === 0) return 0;
+	let total = 0;
+	for (const tok of tokens) {
+		total += lookupMap.get(tok)?.[0]?.percentile ?? 0;
+	}
+	return total / tokens.length;
+}
+
+export function sortExamples<T extends SortableExample>(
+	examples: T[],
+	mode: ExampleSortMode,
+	lookupMap: Map<string, { percentile: number }[]>
+): T[] {
+	if (mode === 'default' || examples.length <= 1) return examples;
+
+	return [...examples].sort((a, b) => {
+		if (mode === 'shortest') {
+			return a.zhSimplified.length - b.zhSimplified.length;
+		}
+		const aEase = averageTokenPercentile(a.tokens, lookupMap);
+		const bEase = averageTokenPercentile(b.tokens, lookupMap);
+		if (bEase !== aEase) return bEase - aEase;
+		return a.zhSimplified.length - b.zhSimplified.length;
+	});
+}

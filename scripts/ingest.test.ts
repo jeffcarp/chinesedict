@@ -5,6 +5,7 @@ import {
 	alignSentencePinyin,
 	loadOverrides,
 	parseCedictLine,
+	scoreTatoebaSentence,
 	segmentSentence
 } from './ingest';
 
@@ -60,17 +61,38 @@ describe('segmentSentence & alignSentencePinyin', () => {
 		assert.deepEqual(segmentSentence('我们龘吃饭', wordSet, 4), ['我们', '龘', '吃饭']);
 	});
 
-	it('aligns pinyin per Han character across multi-char and single-char tokens', () => {
-		const tokens = ['我们', '正在', '吃饭', '龘'];
-		assert.deepEqual(alignSentencePinyin(tokens, wordPinyin, charPinyin), [
+	it('aligns lowercase pinyin per Han character across multi-char and single-char tokens', () => {
+		const mixedWordPinyin = new Map<string, string[]>([
+			...wordPinyin,
+			['书', ['Shu1']]
+		]);
+		const tokens = ['我们', '正在', '吃饭', '书', '龘'];
+		assert.deepEqual(alignSentencePinyin(tokens, mixedWordPinyin, charPinyin), [
 			'wo3',
 			'men5',
 			'zheng4',
 			'zai4',
 			'chi1',
 			'fan4',
+			'shu1',
 			'da2'
 		]);
+	});
+
+	it('scores everyday high-frequency sentences ahead of violent or rare sentences', () => {
+		const pct = new Map<string, number>([
+			['这', 99],
+			['是', 99],
+			['她', 99],
+			['的', 99],
+			['书', 97],
+			['贝蒂', 0],
+			['杀', 50],
+			['了', 99]
+		]);
+		const friendly = scoreTatoebaSentence('这是她的书。', 'This is her book.', ['这', '是', '她', '的', '书'], pct);
+		const violent = scoreTatoebaSentence('贝蒂杀了她。', 'Betty killed her.', ['贝蒂', '杀', '了', '她'], pct);
+		assert.ok(friendly > violent, `expected ${friendly} > ${violent}`);
 	});
 });
 

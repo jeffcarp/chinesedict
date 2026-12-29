@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExampleChunks, formatOrdinal, percentileLabel } from './example';
+import {
+	buildExampleChunks,
+	formatOrdinal,
+	percentileLabel,
+	sortExamples
+} from './example';
 
 describe('buildExampleChunks', () => {
 	it('preserves punctuation and aligns per-character ruby pinyin with word tokens', () => {
@@ -64,5 +69,34 @@ describe('percentileLabel & formatOrdinal', () => {
 		assert.equal(formatOrdinal(21), '21st');
 		assert.equal(formatOrdinal(32), '32nd');
 		assert.equal(formatOrdinal(99), '99th');
+	});
+});
+
+describe('sortExamples', () => {
+	const lookup = new Map<string, { percentile: number }[]>([
+		['我', [{ percentile: 99 }]],
+		['好', [{ percentile: 99 }]],
+		['看', [{ percentile: 99 }]],
+		['书', [{ percentile: 97 }]],
+		['龘', [{ percentile: 0 }]]
+	]);
+	const samples = [
+		{ zhSimplified: '我看龘。', tokens: ['我', '看', '龘'], source: 'tatoeba' },
+		{ zhSimplified: '我好看书。', tokens: ['我', '好', '看', '书'], source: 'tatoeba' },
+		{ zhSimplified: '好。', tokens: ['好'], source: 'tatoeba' }
+	];
+
+	it('sorts shortest first', () => {
+		assert.deepEqual(
+			sortExamples(samples, 'shortest', lookup).map((s) => s.zhSimplified),
+			['好。', '我看龘。', '我好看书。']
+		);
+	});
+
+	it('sorts easiest (highest average word percentile) first', () => {
+		assert.deepEqual(
+			sortExamples(samples, 'easiest', lookup).map((s) => s.zhSimplified),
+			['好。', '我好看书。', '我看龘。']
+		);
 	});
 });

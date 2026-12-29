@@ -9,6 +9,8 @@ const CEDICT_LINE_RE = /^(\S+)\s+(\S+)\s+\[(.+)\]\s*$/;
 const SECONDARY_DEF_RE =
 	/^(?:used in\b|see\b|variant of\b|old variant of\b|surname\b|\(archaic\)|\(literary\) used in\b)/i;
 const SLANG_TAG_RE = /\([^)]*\bslang\b[^)]*\)/i;
+const SENSITIVE_EN_RE =
+	/\b(?:kill(?:ed|s|ing)?|murder(?:ed|s|ing)?|suicide|rape[ds]?|corpse|shoot(?:s|ing)?|stab(?:bed|s|bing)?|fuck\w*|bitch\w*)\b/i;
 
 export interface ParsedEntry {
 	traditional: string;
@@ -136,14 +138,41 @@ export function alignSentencePinyin(
 	for (const token of tokens) {
 		const py = wordPinyin.get(token);
 		if (py && py.length === token.length) {
-			result.push(...py);
+			result.push(...py.map((s) => s.toLowerCase()));
 		} else {
 			for (const ch of token) {
-				result.push(charPinyin.get(ch) ?? '');
+				result.push((charPinyin.get(ch) ?? '').toLowerCase());
 			}
 		}
 	}
 	return result;
+}
+
+/**
+ * Scores a Tatoeba candidate for learner-friendliness (higher is better):
+ * favors concise everyday sentences with common vocabulary and avoids harsh/violent defaults.
+ */
+export function scoreTatoebaSentence(
+	zh: string,
+	en: string,
+	tokens: string[],
+	wordPercentile: Map<string, number>
+): number {
+	let score = 0;
+	if (zh.length >= 6 && zh.length <= 16) score += 30;
+	else if (zh.length >= 4 && zh.length <= 24) score += 15;
+	else if (zh.length > 32) score -= 20;
+
+	if (tokens.length > 0) {
+		let totalPct = 0;
+		for (const tok of tokens) {
+			totalPct += wordPercentile.get(tok) ?? 0;
+		}
+		score += totalPct / tokens.length;
+	}
+
+	if (SENSITIVE_EN_RE.test(en)) score -= 60;
+	return score;
 }
 
 export function loadCharacterData(
@@ -344,8 +373,26 @@ async function run() {
 
 	const sortedEntries = [...entriesByKey.values()].sort((a, b) => {
 		if (a.isSecondary !== b.isSecondary) return a.isSecondary ? 1 : -1;
-		return b.percentile - a.percentile;
+		if (a.percentile !== b.percentile) return b.percentile - a.percentile;
+		// Prefer lowercase common readings over capitalized surnames / proper nouns (e.g. shu1 over Shu1, bi3 over Bi3).
+		const aCap = /^[A-Z]/.test(a.pinyin) ? 1 : 0;
+		const bCap = /^[A-Z]/.test(b.pinyin) ? 1 : 0;
+		if (aCap !== bCap) return aCap - bCap;
+		// Tie-break by fuller definition list (e.g. kan4 over kan1).
+		return b.definitions.length - a.definitions.length;
 	});
+
+	const wordPercentile = new Map<string, number>();
+	for (const entry of sortedEntries) {
+		if (entry.simplified) {
+			const prev = wordPercentile.get(entry.simplified) ?? 0;
+			if (entry.percentile > prev) wordPercentile.set(entry.simplified, entry.percentile);
+		}
+		if (entry.traditional) {
+			const prev = wordPercentile.get(entry.traditional) ?? 0;
+			if (entry.percentile > prev) wordPercentile.set(entry.traditional, entry.percentile);
+		}
+	}
 
 	for (const entry of sortedEntries) {
 		const syllables = entry.pinyin.split(' ').filter(Boolean);
@@ -569,26 +616,31 @@ async function run() {
 	let tatoebaInserted = 0;
 	if (fs.existsSync(tatoebaPairsPath)) {
 		console.log('7) Loading & linking Tatoeba cmn-eng examples...');
-		const pairs: { id: string; zh: string; en: string }[] = [];
+		const pairs: { id: string; zh: string; en: string; tokens: string[]; score: number }[] = [];
 		for await (const line of readline.createInterface({
 			input: fs.createReadStream(tatoebaPairsPath, 'utf-8'),
 			crlfDelay: Infinity
 		})) {
 			const [id, zh, en] = line.split('\t');
 			if (!id || !zh || !en) continue;
-			pairs.push({ id, zh, en });
+			const tokens = segmentSentence(zh, wordSet, maxWordLength);
+			if (tokens.length === 0) continue;
+			pairs.push({
+				id,
+				zh,
+				en,
+				tokens,
+				score: scoreTatoebaSentence(zh, en, tokens, wordPercentile)
+			});
 		}
-		// Prefer concise learner-friendly sentences (6–24 chars first, then by length).
+		// Prefer concise everyday sentences with common vocabulary first.
 		pairs.sort((a, b) => {
-			const aIdeal = a.zh.length >= 6 && a.zh.length <= 24 ? 0 : 1;
-			const bIdeal = b.zh.length >= 6 && b.zh.length <= 24 ? 0 : 1;
-			if (aIdeal !== bIdeal) return aIdeal - bIdeal;
+			if (b.score !== a.score) return b.score - a.score;
 			return a.zh.length - b.zh.length;
 		});
 
 		for (const pair of pairs) {
-			const tokens = segmentSentence(pair.zh, wordSet, maxWordLength);
-			if (tokens.length === 0) continue;
+			const tokens = pair.tokens;
 
 			// Find entries that still need examples.
 			const uniqueTokens = [...new Set(tokens)];
