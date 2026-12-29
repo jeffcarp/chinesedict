@@ -27,6 +27,15 @@ describe('parseCedictLine', () => {
 		assert.equal(usedIn?.isSecondary, true);
 	});
 
+	it('auto-tags slang markers without false-positiving on the word "slang" itself', () => {
+		const internet = parseCedictLine('親 亲 [qin1] /(Internet slang) dear/');
+		assert.ok(internet?.tags.includes('slang'));
+		const regional = parseCedictLine('母雞 母鸡 [mu3 ji1] /don\'t know (humorous slang mimicking Cantonese)/');
+		assert.ok(regional?.tags.includes('slang'));
+		const metaWord = parseCedictLine('俚語 俚语 [li3 yu3] /slang/');
+		assert.ok(!metaWord?.tags.includes('slang'));
+	});
+
 	it('skips comments and blank lines', () => {
 		assert.equal(parseCedictLine('# CC-CEDICT comment'), null);
 		assert.equal(parseCedictLine('   '), null);

@@ -8,6 +8,7 @@ export const HAN_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 const CEDICT_LINE_RE = /^(\S+)\s+(\S+)\s+\[(.+)\]\s*$/;
 const SECONDARY_DEF_RE =
 	/^(?:used in\b|see\b|variant of\b|old variant of\b|surname\b|\(archaic\)|\(literary\) used in\b)/i;
+const SLANG_TAG_RE = /\([^)]*\bslang\b[^)]*\)/i;
 
 export interface ParsedEntry {
 	traditional: string;
@@ -78,6 +79,7 @@ export function parseCedictLine(rawLine: string): ParsedEntry | null {
 	const tags: string[] = [];
 	if (definitions.some((d) => /\(loanword\)/i.test(d))) tags.push('loanword');
 	if (definitions.some((d) => /^classifier for\b/i.test(d.trim()))) tags.push('classifier');
+	if (definitions.some((d) => SLANG_TAG_RE.test(d))) tags.push('slang');
 
 	return { traditional, simplified, pinyin, definitions, tags, percentile: 0, isSecondary };
 }

@@ -41,5 +41,6 @@
   <a href="/tag/hsk4">HSK4</a>,
   <a href="/tag/hsk5">HSK5</a>,
   <a href="/tag/hsk6">HSK6</a>,
-  <a href="/tag/chengyu">chengyu</a>
+  <a href="/tag/chengyu">chengyu</a>,
+  <a href="/tag/slang">slang</a>
 </p>
