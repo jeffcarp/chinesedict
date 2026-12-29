@@ -286,3 +286,46 @@ export async function getTagPageData(db: D1Database, rawTag: string): Promise<Ta
 		firstDefinition: r.first_definition ?? ''
 	}));
 }
+
+export interface DictionaryStats {
+	entries: number;
+	uniqueWords: number;
+	definitions: number;
+	characters: number;
+	examples: number;
+	exampleSources: { source: string; count: number }[];
+	tags: { tag: string; count: number }[];
+}
+
+export async function getDictionaryStats(db: D1Database): Promise<DictionaryStats> {
+	const results = await db.batch([
+		db.prepare(
+			'SELECT COUNT(*) AS entries, COUNT(DISTINCT simplified) AS unique_words FROM entries'
+		),
+		db.prepare('SELECT COUNT(*) AS definitions FROM definitions'),
+		db.prepare('SELECT COUNT(*) AS characters FROM characters'),
+		db.prepare('SELECT source, COUNT(*) AS count FROM examples GROUP BY source ORDER BY count DESC'),
+		db.prepare('SELECT tag, COUNT(*) AS count FROM entry_tags GROUP BY tag ORDER BY count DESC')
+	]);
+
+	const entryRow = ((results[0]?.results ?? [])[0] ?? {}) as {
+		entries?: number;
+		unique_words?: number;
+	};
+	const defRow = ((results[1]?.results ?? [])[0] ?? {}) as { definitions?: number };
+	const charRow = ((results[2]?.results ?? [])[0] ?? {}) as { characters?: number };
+	const sourceRows = (results[3]?.results ?? []) as unknown as { source: string; count: number }[];
+	const tagRows = (results[4]?.results ?? []) as unknown as { tag: string; count: number }[];
+
+	const examples = sourceRows.reduce((sum, r) => sum + r.count, 0);
+
+	return {
+		entries: entryRow.entries ?? 0,
+		uniqueWords: entryRow.unique_words ?? 0,
+		definitions: defRow.definitions ?? 0,
+		characters: charRow.characters ?? 0,
+		examples,
+		exampleSources: sourceRows,
+		tags: tagRows
+	};
+}
