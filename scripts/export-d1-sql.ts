@@ -50,6 +50,8 @@ const TABLE_SCHEMAS = [
 	`CREATE TABLE entry_examples (
 	entry_id INTEGER NOT NULL,
 	example_id INTEGER NOT NULL,
+	definition_id INTEGER,
+	match_method TEXT,
 	PRIMARY KEY (entry_id, example_id)
 );`,
 	`CREATE TABLE entry_tags (
@@ -100,7 +102,7 @@ const TABLE_COLUMNS: { name: string; columns: string[] }[] = [
 			'source_url'
 		]
 	},
-	{ name: 'entry_examples', columns: ['entry_id', 'example_id'] },
+	{ name: 'entry_examples', columns: ['entry_id', 'example_id', 'definition_id', 'match_method'] },
 	{ name: 'entry_tags', columns: ['entry_id', 'tag'] }
 ];
 

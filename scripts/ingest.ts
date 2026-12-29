@@ -60,6 +60,42 @@ export function entryKey(traditional: string, simplified: string, pinyin: string
 	return `${traditional}\t${simplified}\t${pinyin}`;
 }
 
+/**
+ * Finds the 0-based index of the definition best matching an override's `for_definition` hint.
+ * Checks exact clause match first, then prefix/word-boundary match (skipping parentheticals),
+ * then case-insensitive substring fallback.
+ */
+export function matchDefinitionIndex(
+	forDefinition: string | undefined,
+	definitions: string[]
+): number | null {
+	if (!forDefinition || definitions.length === 0) return null;
+	const target = forDefinition.trim().toLowerCase();
+	if (!target) return null;
+
+	// 1) Exact match against full definition or any semicolon-separated clause.
+	for (let i = 0; i < definitions.length; i++) {
+		const lower = definitions[i].trim().toLowerCase();
+		if (lower === target) return i;
+		const clauses = lower.split(';').map((c) => c.trim());
+		if (clauses.includes(target)) return i;
+	}
+
+	// 2) Prefix match against any clause (e.g. "to watch" -> "to watch (a movie, game etc)").
+	const prefixRe = new RegExp(`^${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b|\\s*\\()`, 'i');
+	for (let i = 0; i < definitions.length; i++) {
+		const clauses = definitions[i].split(';').map((c) => c.trim());
+		if (clauses.some((c) => prefixRe.test(c))) return i;
+	}
+
+	// 3) Substring fallback.
+	for (let i = 0; i < definitions.length; i++) {
+		if (definitions[i].toLowerCase().includes(target)) return i;
+	}
+
+	return null;
+}
+
 export function parseCedictLine(rawLine: string): ParsedEntry | null {
 	const line = rawLine.trim();
 	if (!line || line.startsWith('#')) return null;
@@ -491,6 +527,8 @@ async function run() {
 		CREATE TABLE entry_examples (
 			entry_id INTEGER NOT NULL,
 			example_id INTEGER NOT NULL,
+			definition_id INTEGER,
+			match_method TEXT,
 			PRIMARY KEY (entry_id, example_id)
 		);
 		CREATE TABLE entry_tags (
@@ -514,14 +552,16 @@ async function run() {
 		'INSERT INTO examples (id, zh_simplified, zh_original, pinyin, english, tokens_json, source, source_id, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
 	);
 	const insertEntryExample = db.prepare(
-		'INSERT OR IGNORE INTO entry_examples (entry_id, example_id) VALUES (?, ?)'
+		'INSERT OR IGNORE INTO entry_examples (entry_id, example_id, definition_id, match_method) VALUES (?, ?, ?, ?)'
 	);
 
 	db.exec('BEGIN');
 
 	const entryIdByKey = new Map<string, number>();
 	const entryIdsByWord = new Map<string, number[]>();
+	const defsByEntryId = new Map<number, { id: number; text: string }[]>();
 	let nextEntryId = 1;
+	let nextDefId = 1;
 	const compactSearch: [string, string, string[], string[], number][] = [];
 
 	const allEntriesSorted = [...entriesByKey.entries()].sort((a, b) => a[0].localeCompare(b[0]));
@@ -539,7 +579,13 @@ async function run() {
 			entry.isSecondary ? 1 : 0
 		);
 
-		entry.definitions.forEach((def, idx) => insertDef.run(id, idx, def));
+		const defList: { id: number; text: string }[] = [];
+		entry.definitions.forEach((def, idx) => {
+			const defId = nextDefId++;
+			insertDef.run(id, idx, def);
+			defList.push({ id: defId, text: def });
+		});
+		defsByEntryId.set(id, defList);
 		for (const tag of tagSetByKey.get(key) ?? []) {
 			insertTag.run(id, tag.toLowerCase());
 		}
@@ -586,10 +632,11 @@ async function run() {
 	const exampleCountByEntry = new Map<number, number>();
 	const MAX_EXAMPLES_PER_ENTRY = 5;
 
-	// Insert manual override examples first (highest priority!)
+	// Insert manual override examples first (highest priority, linked to definition when specified!)
 	for (const [key, examples] of manualExamplesByKey) {
 		const entryId = entryIdByKey.get(key);
 		if (!entryId) continue;
+		const entryDefs = defsByEntryId.get(entryId) ?? [];
 		for (const ex of examples) {
 			const tokens = segmentSentence(ex.zh, wordSet, maxWordLength);
 			const pinyin = ex.pinyin
@@ -607,7 +654,13 @@ async function run() {
 				ex.source_id ?? null,
 				ex.source_url ?? null
 			);
-			insertEntryExample.run(entryId, exId);
+			const defIdx = matchDefinitionIndex(
+				ex.for_definition,
+				entryDefs.map((d) => d.text)
+			);
+			const matchedDefId = defIdx !== null ? entryDefs[defIdx].id : null;
+			const matchMethod = matchedDefId !== null ? 'manual' : null;
+			insertEntryExample.run(entryId, exId, matchedDefId, matchMethod);
 			exampleCountByEntry.set(entryId, (exampleCountByEntry.get(entryId) ?? 0) + 1);
 		}
 	}
@@ -673,7 +726,7 @@ async function run() {
 			tatoebaInserted++;
 
 			for (const eid of targetEntryIds) {
-				insertEntryExample.run(eid, exId);
+				insertEntryExample.run(eid, exId, null, null);
 				exampleCountByEntry.set(eid, (exampleCountByEntry.get(eid) ?? 0) + 1);
 			}
 		}

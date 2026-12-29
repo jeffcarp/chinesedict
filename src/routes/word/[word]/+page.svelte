@@ -86,14 +86,16 @@
 			? `${primary.simplified} / ${primary.traditional}`
 			: primary.simplified
 	);
-	const shortGloss = $derived(truncate(primary.definitions.slice(0, 3).join('; '), 70));
+	const shortGloss = $derived(
+		truncate(primary.definitions.slice(0, 3).map((d) => d.text).join('; '), 70)
+	);
 	const pageTitle = $derived(`${headwordDisplay} (${primaryPinyin}) — ${shortGloss} | ChineseDict`);
 	const pageDescription = $derived(
 		truncate(
 			data.entries
 				.map((e) => {
 					const py = e.pinyinMarked || formatPinyin(e.pinyin);
-					const defs = e.definitions.slice(0, 4).join('; ');
+					const defs = e.definitions.slice(0, 4).map((d) => d.text).join('; ');
 					const trad =
 						e.traditional !== e.simplified ? ` (Trad: ${e.traditional})` : '';
 					return `${e.simplified}${trad} [${py}]: ${defs}`;
@@ -215,10 +217,23 @@
 				</div>
 			</section>
 
-			<ol class="list-decimal list-inside space-y-2 mb-6">
-				{#each entry.definitions as def}
+			<ol class="list-decimal list-inside space-y-3 mb-6">
+				{#each entry.definitions as def (def.id)}
 					<li class="text-gray-900 dark:text-gray-100">
-						<span class="text-lg font-medium">{def}</span>
+						<span class="text-lg font-medium">{def.text}</span>
+						{#if def.examples.length > 0}
+							<div class="space-y-1.5 mt-1">
+								{#each def.examples as ex (ex.id)}
+									<ExampleSentence
+										example={ex}
+										headword={entry.simplified}
+										{lookupMap}
+										{speechLang}
+										compact={true}
+									/>
+								{/each}
+							</div>
+						{/if}
 					</li>
 				{/each}
 			</ol>

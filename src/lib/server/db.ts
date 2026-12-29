@@ -10,6 +10,14 @@ export interface WordExample {
 	source: string;
 	sourceId: string | null;
 	sourceUrl: string | null;
+	definitionId: number | null;
+	matchMethod: string | null;
+}
+
+export interface WordDefinition {
+	id: number;
+	text: string;
+	examples: WordExample[];
 }
 
 export interface WordEntry {
@@ -20,7 +28,7 @@ export interface WordEntry {
 	pinyinMarked: string;
 	percentile: number;
 	isSecondary: boolean;
-	definitions: string[];
+	definitions: WordDefinition[];
 	tags: string[];
 	examples: WordExample[];
 }
@@ -58,6 +66,7 @@ interface RawEntryRow {
 }
 
 interface RawDefinitionRow {
+	id: number;
 	entry_id: number;
 	position: number;
 	definition: string;
@@ -70,6 +79,8 @@ interface RawTagRow {
 
 interface RawExampleRow {
 	entry_id: number;
+	definition_id: number | null;
+	match_method: string | null;
 	id: number;
 	zh_simplified: string;
 	zh_original: string;
@@ -135,7 +146,7 @@ export async function getWordPageData(
 	const batchQueries = [
 		db
 			.prepare(
-				`SELECT entry_id, position, definition
+				`SELECT id, entry_id, position, definition
 				 FROM definitions
 				 WHERE entry_id IN (${placeholders})
 				 ORDER BY entry_id ASC, position ASC`
@@ -151,8 +162,9 @@ export async function getWordPageData(
 			.bind(...ids),
 		db
 			.prepare(
-				`SELECT ee.entry_id, ex.id, ex.zh_simplified, ex.zh_original, ex.pinyin, ex.english,
-				        ex.tokens_json, ex.source, ex.source_id, ex.source_url
+				`SELECT ee.entry_id, ee.definition_id, ee.match_method, ex.id, ex.zh_simplified,
+				        ex.zh_original, ex.pinyin, ex.english, ex.tokens_json, ex.source,
+				        ex.source_id, ex.source_url
 				 FROM entry_examples ee
 				 JOIN examples ex ON ex.id = ee.example_id
 				 WHERE ee.entry_id IN (${placeholders})
@@ -180,10 +192,13 @@ export async function getWordPageData(
 	const exRows = (batchResults[2]?.results ?? []) as unknown as RawExampleRow[];
 	const charRows = (batchResults[3]?.results ?? []) as unknown as RawCharacterRow[];
 
-	const defsByEntry = new Map<number, string[]>();
+	const defsByEntry = new Map<number, WordDefinition[]>();
+	const defById = new Map<number, WordDefinition>();
 	for (const d of defRows) {
+		const defObj: WordDefinition = { id: d.id, text: d.definition, examples: [] };
+		defById.set(d.id, defObj);
 		const list = defsByEntry.get(d.entry_id) ?? [];
-		list.push(d.definition);
+		list.push(defObj);
 		defsByEntry.set(d.entry_id, list);
 	}
 
@@ -202,8 +217,7 @@ export async function getWordPageData(
 		} catch {
 			tokens = [];
 		}
-		const list = examplesByEntry.get(ex.entry_id) ?? [];
-		list.push({
+		const exampleObj: WordExample = {
 			id: ex.id,
 			zhSimplified: ex.zh_simplified,
 			zhOriginal: ex.zh_original,
@@ -212,9 +226,17 @@ export async function getWordPageData(
 			tokens,
 			source: ex.source,
 			sourceId: ex.source_id,
-			sourceUrl: ex.source_url
-		});
-		examplesByEntry.set(ex.entry_id, list);
+			sourceUrl: ex.source_url,
+			definitionId: ex.definition_id,
+			matchMethod: ex.match_method
+		};
+		if (ex.definition_id !== null && defById.has(ex.definition_id)) {
+			defById.get(ex.definition_id)!.examples.push(exampleObj);
+		} else {
+			const list = examplesByEntry.get(ex.entry_id) ?? [];
+			list.push(exampleObj);
+			examplesByEntry.set(ex.entry_id, list);
+		}
 	}
 
 	const entries: WordEntry[] = rawEntries

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
 	alignSentencePinyin,
 	loadOverrides,
+	matchDefinitionIndex,
 	parseCedictLine,
 	scoreTatoebaSentence,
 	segmentSentence
@@ -104,5 +105,29 @@ describe('loadOverrides', () => {
 		assert.ok(xuelang);
 		assert.equal(xuelang.source, 'manual');
 		assert.equal(xuelang.examples?.[0]?.source, 'manual');
+	});
+});
+
+describe('matchDefinitionIndex', () => {
+	const defs = [
+		'to look at; to see',
+		'to watch (a movie, game etc); to read (a book, newspaper etc)',
+		'to look after; to take care of'
+	];
+
+	it('matches exact semicolon-separated clauses before prefix or substring matches', () => {
+		assert.equal(matchDefinitionIndex('to look after', defs), 2);
+		assert.equal(matchDefinitionIndex('to take care of', defs), 2);
+		assert.equal(matchDefinitionIndex('to see', defs), 0);
+	});
+
+	it('matches clause prefixes with parenthetical qualifiers', () => {
+		assert.equal(matchDefinitionIndex('to watch', defs), 1);
+		assert.equal(matchDefinitionIndex('to read', defs), 1);
+	});
+
+	it('returns null when missing or unmatched', () => {
+		assert.equal(matchDefinitionIndex(undefined, defs), null);
+		assert.equal(matchDefinitionIndex('nonexistent sense', defs), null);
 	});
 });
